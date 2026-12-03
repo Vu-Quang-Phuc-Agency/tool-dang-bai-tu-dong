@@ -1,0 +1,250 @@
+"""Web app quản lý bài Threads tuyển creator CapCut. Chạy: python app.py (hoặc bấm đúp Mo_Tool.bat)."""
+import os
+import pathlib
+import socket
+import sys
+import threading
+import webbrowser
+
+from flask import Flask, jsonify, request, send_from_directory
+from werkzeug.utils import secure_filename
+
+import core
+import generator
+
+HOST = "127.0.0.1"
+PORT = int(os.environ.get("PORT", 5050))
+URL = f"http://{HOST}:{PORT}"
+STATIC = pathlib.Path(__file__).resolve().parent / "static"
+IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
+
+app = Flask(__name__, static_folder=None)
+app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
+
+
+def fail(msg, code=400):
+    return jsonify(error=msg), code
+
+
+def clean_images(names):
+    """Chỉ nhận tên ảnh có trong kho, bỏ trùng, tối đa MAX_IMAGES."""
+    if isinstance(names, str):
+        names = core.split_images(names)
+    out = []
+    for n in core.existing_images(names or []):
+        if n not in out:
+            out.append(n)
+    return out[:core.MAX_IMAGES]
+
+
+def post_dict(r):
+    d = dict(r)
+    d["images"] = core.existing_images(core.split_images(d.pop("image", "")))
+    return d
+
+
+@app.get("/")
+def index():
+    return send_from_directory(STATIC, "index.html")
+
+
+@app.get("/anh/<path:name>")
+def image_file(name):
+    return send_from_directory(core.IMAGE_DIR, name)
+
+
+@app.get("/api/state")
+def state():
+    core.sync_images()
+    con = core.db()
+    posts = [post_dict(r) for r in con.execute("SELECT * FROM posts ORDER BY id DESC")]
+    images = [dict(r) for r in con.execute("SELECT name, added_at FROM images ORDER BY added_at DESC")
+              if (core.IMAGE_DIR / r["name"]).is_file()]
+    used = {p["text"] for p in posts}
+    bank_left = sum(1 for c in core.load_bank() if c["text"] not in used)
+    return jsonify(posts=posts, images=images, bank_left=bank_left, angles=list(generator.ANGLES),
+                   styles=generator.STYLES,
+                   settings=core.get_settings(), max_images=core.MAX_IMAGES)
+
+
+@app.get("/api/account")
+def account():
+    try:
+        return jsonify(core.me())
+    except core.PostError as e:
+        return fail(str(e))
+
+
+@app.post("/api/generate")
+def gen():
+    d = request.json or {}
+    r = generator.generate(d.get("angle") or None, style=d.get("style") or None)
+    if not r:
+        return fail("Không ghép được caption đạt yêu cầu, thử lại nhé.")
+    return jsonify(angle=r[0], text=r[1], images=core.random_images())
+
+
+@app.post("/api/bank")
+def bank():
+    c = core.bank_pick()
+    if not c:
+        return fail("Kho caption viết sẵn đã dùng hết. Nhắn Claude viết thêm đợt mới.")
+    return jsonify(angle=c["title"], text=c["text"], images=core.random_images())
+
+
+@app.post("/api/random-images")
+def rand_images():
+    return jsonify(images=core.random_images())
+
+
+@app.post("/api/check")
+def check():
+    d = request.json or {}
+    return jsonify(problems=core.problems(d.get("text", ""), bool(d.get("images"))))
+
+
+@app.get("/api/settings")
+def get_settings():
+    return jsonify(core.get_settings())
+
+
+@app.put("/api/settings")
+def put_settings():
+    try:
+        return jsonify(core.save_settings(request.json or {}))
+    except (core.PostError, ValueError, TypeError) as e:
+        return fail(str(e) if isinstance(e, core.PostError) else "Giá trị phải là số nguyên.")
+
+
+@app.post("/api/posts")
+def create_post():
+    d = request.json or {}
+    text = (d.get("text") or "").strip()
+    status = d.get("status", "draft")
+    if status not in ("draft", "approved"):
+        return fail("Trạng thái không hợp lệ.")
+    images = clean_images(d.get("images"))
+    errs = core.problems(text, bool(images))
+    if status == "approved" and errs:
+        return fail("Bài chưa đạt: " + "; ".join(errs))
+    con = core.db()
+    ts = core.now()
+    cur = con.execute("INSERT INTO posts (text, angle, image, status, created_at, approved_at) "
+                      "VALUES (?,?,?,?,?,?)",
+                      (text, d.get("angle", ""), "|".join(images), status, ts,
+                       ts if status == "approved" else None))
+    con.commit()
+    return jsonify(id=cur.lastrowid)
+
+
+@app.put("/api/posts/<int:pid>")
+def update_post(pid):
+    d = request.json or {}
+    con = core.db()
+    p = con.execute("SELECT * FROM posts WHERE id=?", (pid,)).fetchone()
+    if not p:
+        return fail("Không tìm thấy bài.", 404)
+    if p["status"] == "posted":
+        return fail("Bài đã đăng thì không sửa được nữa.")
+    text = d.get("text", p["text"]).strip()
+    images = clean_images(d["images"]) if "images" in d else clean_images(p["image"])
+    status = d.get("status", p["status"])
+    if status == "failed":
+        status = "draft"
+    errs = core.problems(text, bool(images))
+    if status == "approved" and errs:
+        return fail("Bài chưa đạt: " + "; ".join(errs))
+    approved_at = p["approved_at"]
+    if status == "approved" and p["status"] != "approved":
+        approved_at = core.now()
+    con.execute("UPDATE posts SET text=?, image=?, status=?, approved_at=?, error='' WHERE id=?",
+                (text, "|".join(images), status, approved_at, pid))
+    con.commit()
+    return jsonify(ok=True)
+
+
+@app.delete("/api/posts/<int:pid>")
+def delete_post(pid):
+    con = core.db()
+    con.execute("DELETE FROM posts WHERE id=? AND status != 'posted'", (pid,))
+    con.commit()
+    return jsonify(ok=True)
+
+
+@app.post("/api/posts/<int:pid>/publish")
+def publish(pid):
+    try:
+        link = core.publish_post(pid)
+    except core.PostError as e:
+        return fail(str(e))
+    return jsonify(permalink=link)
+
+
+@app.post("/api/metrics")
+def metrics():
+    try:
+        n = core.refresh_metrics()
+    except core.PostError as e:
+        return fail(str(e))
+    return jsonify(updated=n)
+
+
+@app.post("/api/images")
+def upload_images():
+    con = core.db()
+    saved, skipped = [], []
+    for f in request.files.getlist("files"):
+        raw = f.filename or ""
+        ext = pathlib.Path(raw).suffix.lower()
+        if ext not in IMG_EXT:
+            skipped.append(raw)
+            continue
+        stem = secure_filename(pathlib.Path(raw).stem)[:40] or "anh"
+        name, i = f"{stem}{ext}", 1
+        while (core.IMAGE_DIR / name).exists():
+            name = f"{stem}_{i}{ext}"
+            i += 1
+        f.save(core.IMAGE_DIR / name)
+        con.execute("INSERT OR REPLACE INTO images (name, public_url, added_at) VALUES (?,?,?)",
+                    (name, "", core.now()))
+        saved.append(name)
+    con.commit()
+    if not saved:
+        return fail("Không có ảnh hợp lệ (nhận jpg, png, webp, gif, bmp).")
+    return jsonify(saved=saved, skipped=skipped)
+
+
+@app.delete("/api/images/<name>")
+def delete_image(name):
+    con = core.db()
+    for r in con.execute("SELECT image FROM posts WHERE status IN ('draft','approved','failed')"):
+        if name in core.split_images(r["image"]):
+            return fail("Ảnh đang được gắn vào bài chưa đăng. Bỏ ảnh khỏi bài đó trước rồi xoá.")
+    con.execute("DELETE FROM images WHERE name=?", (name,))
+    con.commit()
+    path = core.IMAGE_DIR / secure_filename(name)
+    if path.is_file():
+        path.unlink()
+    return jsonify(ok=True)
+
+
+def already_running():
+    with socket.socket() as s:
+        return s.connect_ex((HOST, PORT)) == 0
+
+
+if __name__ == "__main__":
+    for s in (sys.stdout, sys.stderr):
+        try:
+            s.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
+    if already_running():
+        webbrowser.open(URL)
+        sys.exit(0)
+    core.db()
+    core.migrate_old_log()
+    if "--no-browser" not in sys.argv:
+        threading.Timer(1.2, lambda: webbrowser.open(URL)).start()
+    print(f"Tool đang chạy tại {URL}. Giữ cửa sổ này mở trong lúc dùng tool, đóng lại là tắt tool.")
+    app.run(host=HOST, port=PORT, debug=False, threaded=True)
