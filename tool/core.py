@@ -2,6 +2,7 @@
 import datetime as dt
 import io
 import json
+import os
 import pathlib
 import random
 import re
@@ -13,11 +14,18 @@ import urllib.request
 import uuid
 
 HERE = pathlib.Path(__file__).resolve().parent
-DB_FILE = HERE / "data.db"
-TOKEN_FILE = HERE / "token.txt"
-IMAGE_DIR = HERE / "kho_anh"
-CAPTION_FILE = HERE.parent / "02_Caption_tuyen_creator.md"
-OLD_LOG = HERE / "posted_log.json"
+DATA_DIR = pathlib.Path(os.environ.get("THREADS_STUDIO_DATA_DIR") or HERE).expanduser().resolve()
+DB_FILE = DATA_DIR / "data.db"
+TOKEN_FILE = DATA_DIR / "token.txt"
+IMAGE_DIR = DATA_DIR / "kho_anh"
+IMGBB_KEY_FILE = DATA_DIR / "imgbb_key.txt"
+OLD_LOG = DATA_DIR / "posted_log.json"
+CAPTION_FILE = pathlib.Path(
+    os.environ.get("THREADS_STUDIO_CAPTION_FILE") or (HERE.parent / "02_Caption_tuyen_creator.md")
+).expanduser().resolve()
+VIDEO_DIR = DATA_DIR / "kho_video"
+VIDEO_EXT = {".mp4", ".mov", ".webm", ".m4v"}
+PLATFORMS = ("threads", "facebook", "youtube", "tiktok")
 
 API = "https://graph.threads.net/v1.0"
 LITTERBOX = "https://litterbox.catbox.moe/resources/internals/api.php"
@@ -30,7 +38,8 @@ EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
 MONEY_RE = re.compile(r"\d[\d.,]*\s*(k|tr|triệu|trieu|đ|vnđ|vnd|usd|đô)\b|\d[\d.,]*\s*\$|\$\s*\d",
                       re.IGNORECASE)
 
-IMAGE_DIR.mkdir(exist_ok=True)
+IMAGE_DIR.mkdir(parents=True, exist_ok=True)
+VIDEO_DIR.mkdir(parents=True, exist_ok=True)
 
 
 class PostError(Exception):
@@ -55,6 +64,18 @@ def db():
     con.execute("""CREATE TABLE IF NOT EXISTS images (
         name TEXT PRIMARY KEY, public_url TEXT DEFAULT '', added_at TEXT)""")
     con.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    con.execute("""CREATE TABLE IF NOT EXISTS post_targets (
+        post_id INTEGER NOT NULL,
+        platform TEXT NOT NULL,
+        status TEXT NOT NULL DEFAULT 'pending',
+        external_id TEXT DEFAULT '', permalink TEXT DEFAULT '',
+        error TEXT DEFAULT '', posted_at TEXT,
+        PRIMARY KEY (post_id, platform))""")
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(posts)")}
+    if "targets" not in cols:
+        con.execute("ALTER TABLE posts ADD COLUMN targets TEXT DEFAULT 'threads'")
+    if "video" not in cols:
+        con.execute("ALTER TABLE posts ADD COLUMN video TEXT DEFAULT ''")
     con.commit()
     return con
 
@@ -70,6 +91,49 @@ def split_images(value):
 def existing_images(names):
     """Chỉ giữ ảnh còn nằm trong kho (file còn trên máy)."""
     return [n for n in names if (IMAGE_DIR / n).is_file()]
+
+
+def split_targets(value):
+    names = [x for x in (value or "").split("|") if x]
+    return [x for x in names if x in PLATFORMS]
+
+
+def clean_targets(values):
+    """Chuẩn hoá danh sách nền tảng, mặc định Threads."""
+    if isinstance(values, str):
+        values = values.split("|")
+    out = []
+    for v in values or []:
+        if v in PLATFORMS and v not in out:
+            out.append(v)
+    return out or ["threads"]
+
+
+def target_problems(targets, video):
+    errs = []
+    if not targets:
+        errs.append("chưa chọn nền tảng đăng")
+    need_video = any(t in ("youtube", "tiktok") for t in targets)
+    if need_video:
+        if not video:
+            errs.append("YouTube/TikTok cần video, chọn video trong kho trước")
+        elif not (VIDEO_DIR / video).is_file():
+            errs.append("video đã chọn không còn trong kho")
+    return errs
+
+
+def list_videos():
+    items = []
+    for p in VIDEO_DIR.iterdir():
+        if p.is_file() and p.suffix.lower() in VIDEO_EXT:
+            st = p.stat()
+            items.append({"name": p.name, "size": st.st_size, "added_at": dt.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")})
+    items.sort(key=lambda x: x["added_at"], reverse=True)
+    return items
+
+
+def existing_videos(names):
+    return [n for n in names if (VIDEO_DIR / n).is_file()]
 
 
 def get_settings():
@@ -197,7 +261,6 @@ def prepare_image(path: pathlib.Path) -> bytes:
         return buf.getvalue()
 
 
-IMGBB_KEY_FILE = HERE / "imgbb_key.txt"
 IMGBB_API = "https://api.imgbb.com/1/upload"
 
 
@@ -436,13 +499,79 @@ def refresh_metrics():
     return updated
 
 
+def _save_target(con, post_id, platform, status, external_id="", permalink="", error=""):
+    con.execute("""INSERT INTO post_targets (post_id, platform, status, external_id, permalink, error, posted_at)
+                   VALUES (?,?,?,?,?,?,?)
+                   ON CONFLICT(post_id, platform) DO UPDATE SET
+                   status=excluded.status, external_id=excluded.external_id,
+                   permalink=excluded.permalink, error=excluded.error, posted_at=excluded.posted_at""",
+                (post_id, platform, status, external_id or "", permalink or "", error or "",
+                 now() if status == "posted" else None))
+    con.commit()
+
+
+def _publish_platform(post, platform):
+    if platform == "threads":
+        permalink = publish_post(post["id"])
+        row = db().execute("SELECT thread_id, permalink FROM posts WHERE id=?", (post["id"],)).fetchone()
+        return {"id": (row["thread_id"] if row else "") or "",
+                "permalink": permalink or ((row["permalink"] if row else "") or "")}
+    import platforms
+    return platforms.publish(platform, post)
+
+
+def publish_platforms(post_id):
+    """Đăng lên đúng các nền tảng đã chọn, bỏ qua nền tảng đã đăng thành công trước đó."""
+    con = db()
+    p = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
+    if not p:
+        raise PostError("Không tìm thấy bài.")
+    targets = split_targets(p["targets"]) or ["threads"]
+    results = {}
+    for platform in targets:
+        rec = con.execute("SELECT status, external_id, permalink FROM post_targets "
+                          "WHERE post_id=? AND platform=?", (post_id, platform)).fetchone()
+        if rec and rec["status"] == "posted":
+            results[platform] = {"ok": True, "skipped": True,
+                                 "id": rec["external_id"], "permalink": rec["permalink"]}
+            continue
+        try:
+            r = _publish_platform(p, platform)
+        except PostError as e:
+            _save_target(con, post_id, platform, "failed", error=str(e))
+            results[platform] = {"ok": False, "error": str(e)}
+        except Exception as e:   # lỗi mạng/lỗi lạ vẫn ghi lại để xem
+            msg = f"{type(e).__name__}: {e}"
+            _save_target(con, post_id, platform, "failed", error=msg)
+            results[platform] = {"ok": False, "error": msg}
+        else:
+            _save_target(con, post_id, platform, "posted", r.get("id", ""), r.get("permalink", ""))
+            results[platform] = {"ok": True, "id": r.get("id", ""), "permalink": r.get("permalink", "")}
+
+    errors = [f"{k}: {v.get('error', '')}" for k, v in results.items() if not v.get("ok")]
+    if errors:
+        con.execute("UPDATE posts SET status='failed', error=? WHERE id=?",
+                    ("; ".join(errors)[:1000], post_id))
+    else:
+        row = con.execute("SELECT posted_at FROM posts WHERE id=?", (post_id,)).fetchone()
+        con.execute("UPDATE posts SET status='posted', posted_at=?, error='' WHERE id=?",
+                    ((row["posted_at"] if row else None) or now(), post_id))
+    con.commit()
+    return results
+
+
 def post_next_approved():
-    """Dùng cho lịch tự đăng: đăng bài đã duyệt lâu nhất."""
+    """Dùng cho lịch tự đăng: đăng bài đã duyệt lâu nhất lên các nền tảng đã chọn."""
     p = db().execute("SELECT id FROM posts WHERE status='approved' "
                      "ORDER BY approved_at ASC, id ASC LIMIT 1").fetchone()
     if not p:
         return None
-    return p["id"], publish_post(p["id"])
+    results = publish_platforms(p["id"])
+    if not any(r.get("ok") for r in results.values()):
+        raise PostError("; ".join(f"{k}: {v.get('error', '')}"
+                                  for k, v in results.items() if not v.get("ok")))
+    permalink = next((r.get("permalink") for r in results.values() if r.get("permalink")), "")
+    return p["id"], permalink
 
 
 def _first_line(text):

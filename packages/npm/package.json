@@ -1,0 +1,34 @@
+{
+  "name": "@qphucteam/threads-studio",
+  "version": "1.0.0",
+  "description": "Threads Studio - soạn, duyệt, đăng bài Threads, Facebook Page, YouTube, TikTok cho QPhucTeam",
+  "license": "UNLICENSED",
+  "bin": {
+    "threads-studio": "bin/threads-studio.js"
+  },
+  "files": [
+    "bin",
+    "app",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "scripts": {
+    "bundle": "node scripts/bundle-app.js",
+    "prepack": "node scripts/bundle-app.js",
+    "prepare": "node scripts/bundle-app.js"
+  },
+  "keywords": [
+    "threads",
+    "threads-api",
+    "facebook",
+    "youtube",
+    "tiktok",
+    "qphucteam",
+    "automation"
+  ],
+  "publishConfig": {
+    "access": "public"
+  }
+}

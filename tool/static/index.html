@@ -103,6 +103,8 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <button data-tab="compose" class="on">Soạn bài</button>
       <button data-tab="queue">Hàng chờ <span class="count" id="c-queue">0</span></button>
       <button data-tab="images">Kho ảnh</button>
+      <button data-tab="videos">Kho video</button>
+      <button data-tab="platforms">Kênh</button>
       <button data-tab="posted">Đã đăng <span class="count" id="c-posted">0</span></button>
       <button data-tab="stats">Phân tích</button>
     </nav>
@@ -138,6 +140,18 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
         <p class="muted" style="font-size:13px;margin:4px 0 8px">Bấm vào ảnh để chọn hoặc bỏ. Chọn 2 ảnh trở lên sẽ đăng dạng album (tối đa 10 ảnh).</p>
         <div class="pick" id="pick"></div>
         <input type="file" id="file2" accept="image/*" multiple hidden>
+        <div class="row" style="justify-content:space-between;margin-top:18px">
+          <h3 style="margin:0">Nền tảng đăng</h3>
+        </div>
+        <div class="row" id="targets" style="gap:8px"></div>
+        <div class="row" style="margin-top:12px">
+          <label class="muted" style="display:flex;gap:8px;align-items:center;font-size:14px">Video cho YouTube/TikTok:
+            <select id="video"></select>
+          </label>
+          <input type="file" id="file3" accept="video/mp4,video/quicktime,video/webm,video/*" hidden>
+          <button class="btn" id="btn-addvideo">Thêm video</button>
+        </div>
+        <p class="muted" style="font-size:13px;margin:6px 0 0" id="video-note"></p>
         <div class="row" style="margin-top:16px">
           <button class="btn" id="btn-draft">Lưu nháp</button>
           <button class="btn primary" id="btn-approve">Duyệt vào hàng chờ</button>
@@ -184,11 +198,41 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <section id="tab-images" class="hidden">
     <div class="panel">
       <h2>Kho ảnh</h2>
-      <p class="muted" style="margin-top:-6px">Ảnh lưu trên máy, trong thư mục <code>tool\kho_anh</code> (chép ảnh thẳng vào thư mục đó cũng được). Khi đăng, tool tự tải ảnh lên Litterbox để Threads lấy về; link đó tự xoá sau 24 giờ, ảnh gốc vẫn nằm trên máy. <span id="img-count"></span></p>
+      <p class="muted" style="margin-top:-6px">Ảnh lưu trên máy, trong thư mục <code>kho_anh</code> của thư mục dữ liệu (chép ảnh thẳng vào đó cũng được). Khi đăng, tool tự tải ảnh lên ImgBB (nếu có key) hoặc Litterbox để nền tảng lấy về; ảnh gốc vẫn nằm trên máy. <span id="img-count"></span></p>
       <label class="drop" id="drop">Kéo thả nhiều ảnh vào đây, hoặc bấm để chọn nhiều ảnh cùng lúc (jpg, png, webp)
         <input type="file" id="file" accept="image/*" multiple hidden>
       </label>
       <div class="imgs" id="imgs" style="margin-top:16px"></div>
+    </div>
+  </section>
+
+  <!-- KHO VIDEO -->
+  <section id="tab-videos" class="hidden">
+    <div class="panel">
+      <h2>Kho video</h2>
+      <p class="muted" style="margin-top:-6px">Video dùng cho YouTube và TikTok, lưu trong thư mục <code>kho_video</code> của thư mục dữ liệu (chép thẳng file vào đó cũng được). Nhận mp4, mov, webm, m4v; mỗi file tối đa 4GB. YouTube đăng công khai theo biến môi trường <code>YOUTUBE_PRIVACY</code> (mặc định public). TikTok nhận video dạng bản nháp vào hộp thư để bạn mở app TikTok đăng.</p>
+      <label class="drop" id="vdrop">Kéo thả video vào đây, hoặc bấm để chọn (mp4, mov, webm, m4v)
+        <input type="file" id="vfile" accept="video/*" multiple hidden>
+      </label>
+      <div class="imgs" id="videos" style="margin-top:16px"></div>
+    </div>
+  </section>
+
+  <!-- KÊNH -->
+  <section id="tab-platforms" class="hidden">
+    <div class="panel">
+      <h2>Kênh đăng</h2>
+      <p class="muted" style="margin-top:-6px">Thông tin xác thực nằm trong thư mục dữ liệu: <code id="data-dir"></code></p>
+      <div id="platforms"></div>
+    </div>
+    <div class="panel">
+      <h2>Hướng dẫn nhanh</h2>
+      <div class="muted" style="font-size:14px;line-height:1.7">
+        <p><b>Threads:</b> dán token vào <code>token.txt</code> như trước.</p>
+        <p><b>Facebook:</b> tạo Meta app, lấy Page ID và Page access token dài hạn, lưu vào <code>fb_page_id.txt</code> và <code>fb_token.txt</code>. Quyền cần: <code>pages_show_list</code>, <code>pages_read_engagement</code>, <code>pages_manage_posts</code> (thêm <code>publish_video</code> nếu sau này đăng video). Ảnh được tải lên ImgBB/Litterbox để Facebook lấy về.</p>
+        <p><b>YouTube:</b> bật YouTube Data API v3, tạo OAuth client Desktop, đặt <code>youtube_client_secret.json</code> vào thư mục dữ liệu rồi chạy <code>python yt_auth.py</code>. Chỉ đăng video; title lấy từ dòng đầu caption.</p>
+        <p><b>TikTok:</b> tạo app TikTok, bật Content Posting API và scope <code>video.upload</code>, đặt <code>tiktok_client_key.txt</code>, <code>tiktok_client_secret.txt</code> rồi chạy <code>python tiktok_auth.py</code>. Tool đưa video vào hộp thư TikTok (nháp), bạn mở app TikTok để đăng. Muốn đăng công khai trực tiếp cần TikTok audit và không phù hợp cho tool nội bộ.</p>
+      </div>
     </div>
   </section>
 
@@ -223,9 +267,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 
 <script>
 const $ = s => document.querySelector(s);
-let S = {posts: [], images: [], angles: [], bank_left: 0};
-let cur = {angle: "", images: []};
-let editing = null, editImages = [];
+let S = {posts: [], images: [], videos: [], platforms: {}, angles: [], bank_left: 0};
+let cur = {angle: "", images: [], targets: ["threads"], video: ""};
+let editing = null, editImages = [], editTargets = [], editVideo = "";
 
 async function api(method, url, body, isForm) {
   const opt = {method};
@@ -246,6 +290,40 @@ function esc(s) { return (s ?? "").toString().replace(/[&<>"]/g, c => ({"&":"&am
 function fmt(ts) { if (!ts) return ""; const d = new Date(ts); return d.toLocaleString("vi-VN", {hour:"2-digit", minute:"2-digit", day:"2-digit", month:"2-digit"}); }
 function n(v) { return v == null ? "–" : Number(v).toLocaleString("vi-VN"); }
 const STATUS = {draft: "Nháp", approved: "Đã duyệt", failed: "Lỗi", posted: "Đã đăng"};
+const PLABEL = {threads: "Threads", facebook: "Facebook", youtube: "YouTube", tiktok: "TikTok"};
+const PLATFORM_ORDER = ["threads", "facebook", "youtube", "tiktok"];
+function platformKeys() { return PLATFORM_ORDER.filter(k => S.platforms && S.platforms[k]); }
+function fmtSize(b) {
+  if (b >= 1024 * 1024 * 1024) return (b / 1024 / 1024 / 1024).toFixed(1) + " GB";
+  if (b >= 1024 * 1024) return (b / 1024 / 1024).toFixed(1) + " MB";
+  return Math.max(1, Math.round(b / 1024)) + " KB";
+}
+function targetChecks(selected) {
+  return platformKeys().map(k => {
+    const info = S.platforms[k], on = selected.includes(k), need = (k === "youtube" || k === "tiktok") ? " · cần video" : "";
+    return `<label style="display:flex;gap:8px;align-items:center;border:1px solid var(--line);padding:7px 10px;border-radius:8px;cursor:pointer;font-size:14px">
+      <input type="checkbox" value="${k}" ${on ? "checked" : ""}>
+      <span>${PLABEL[k]}</span>
+      <span class="muted" style="font-size:12px">${info.configured ? "đã cấu hình" : "chưa cấu hình"}${need}</span></label>`;
+  }).join("");
+}
+function bindTargets(el, selected, onChange) {
+  el.querySelectorAll("input[type=checkbox]").forEach(cb => cb.onchange = () => {
+    const i = selected.indexOf(cb.value);
+    if (cb.checked && i < 0) selected.push(cb.value);
+    if (!cb.checked && i >= 0) selected.splice(i, 1);
+    if (!selected.length) {
+      selected.push("threads");
+      const t = el.querySelector('input[value="threads"]');
+      if (t) t.checked = true;
+    }
+    onChange();
+  });
+}
+function videoOptions(selected) {
+  return `<option value="">(không video)</option>` + (S.videos || []).map(v =>
+    `<option value="${esc(v.name)}" ${v.name === selected ? "selected" : ""}>${esc(v.name)} (${fmtSize(v.size)})</option>`).join("");
+}
 
 // ---------- tabs
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
@@ -266,6 +344,10 @@ async function load() {
   $("#set-auto").checked = !!st.auto_mode;
   const have = new Set(S.images.map(i => i.name));
   cur.images = cur.images.filter(x => have.has(x));
+  const vids = new Set((S.videos || []).map(v => v.name));
+  if (!vids.has(cur.video)) cur.video = "";
+  cur.targets = (cur.targets || []).filter(t => S.platforms && S.platforms[t]);
+  if (!cur.targets.length) cur.targets = ["threads"];
   const sel = $("#angle");
   if (sel.options.length === 1) S.angles.forEach(a => sel.add(new Option(a, a)));
   const ss = $("#style");
@@ -273,7 +355,27 @@ async function load() {
   $("#bank-left").textContent = `(còn ${S.bank_left})`;
   $("#c-queue").textContent = S.posts.filter(p => p.status === "approved").length;
   $("#c-posted").textContent = S.posts.filter(p => p.status === "posted").length;
-  renderPick(); renderQueue(); renderImages(); renderPosted(); renderStats(); renderPreview();
+  renderPick(); renderQueue(); renderImages(); renderTargets(); renderVideoPick(); renderVideos();
+  renderPlatforms(); renderPosted(); renderStats(); renderPreview();
+}
+
+function renderTargets() {
+  const el = $("#targets");
+  el.innerHTML = targetChecks(cur.targets);
+  bindTargets(el, cur.targets, () => { renderVideoNote(); renderPreview(); runCheck(); });
+  renderVideoNote();
+}
+function renderVideoPick() {
+  const sel = $("#video");
+  sel.innerHTML = videoOptions(cur.video);
+  sel.onchange = () => { cur.video = sel.value; renderVideoNote(); renderPreview(); runCheck(); };
+  renderVideoNote();
+}
+function renderVideoNote() {
+  const need = cur.targets.some(t => t === "youtube" || t === "tiktok");
+  $("#video-note").textContent = need
+    ? (cur.video ? "Video đã chọn sẽ được tải lên khi đăng." : "YouTube/TikTok bắt buộc có video: chọn video hoặc thêm vào kho.")
+    : "";
 }
 
 // ---------- soạn bài
@@ -283,7 +385,7 @@ async function runCheck() {
   const text = $("#text").value;
   $("#counter").textContent = `${text.length}/500 ký tự`;
   if (!text.trim()) { $("#issues").innerHTML = ""; return; }
-  const {problems} = await api("POST", "/api/check", {text, images: cur.images});
+  const {problems} = await api("POST", "/api/check", {text, images: cur.images, targets: cur.targets, video: cur.video});
   $("#issues").innerHTML = problems.length ? problems.map(p => `<li>${esc(p)}</li>`).join("")
     : `<div class="okline">Bài đạt yêu cầu, sẵn sàng duyệt.</div>`;
 }
@@ -341,38 +443,58 @@ function previewImgs(list) {
 function renderPreview() {
   const t = $("#text").value;
   $("#counter").textContent = `${t.length}/500 ký tự`;
-  $("#preview").innerHTML = (t ? esc(t) : `<span class="muted">Nội dung bài sẽ hiện ở đây.</span>`) + previewImgs(cur.images);
+  const vid = cur.video ? `<div class="muted" style="margin-top:8px;font-size:13px">Video: ${esc(cur.video)}</div>` : "";
+  $("#preview").innerHTML = (t ? esc(t) : `<span class="muted">Nội dung bài sẽ hiện ở đây.</span>`) + previewImgs(cur.images) + vid;
 }
 async function savePost(status) {
   const text = $("#text").value.trim();
   if (!text) return toast("Bài đang trống.", true);
-  const r = await api("POST", "/api/posts", {text, angle: cur.angle, images: cur.images, status});
+  const r = await api("POST", "/api/posts", {text, angle: cur.angle, images: cur.images, targets: cur.targets, video: cur.video, status});
   return r.id;
 }
-function resetCompose() { cur.images = []; setText("", ""); }
+function resetCompose() { cur.images = []; cur.video = ""; setText("", ""); renderVideoPick(); }
 $("#btn-draft").onclick = async () => { try { if (await savePost("draft")) { toast("Đã lưu nháp."); resetCompose(); load(); } } catch (e) { toast(e.message, true); } };
 $("#btn-approve").onclick = async () => { try { if (await savePost("approved")) { toast("Đã duyệt, bài nằm trong hàng chờ."); resetCompose(); load(); } } catch (e) { toast(e.message, true); } };
 $("#btn-now").onclick = async () => {
-  if (!confirm("Đăng bài này lên Threads ngay bây giờ?")) return;
-  try { const id = await savePost("draft"); if (id) { await doPublish(id); resetCompose(); } } catch (e) { toast(e.message, true); load(); }
+  if (!confirm("Đăng bài này lên các kênh đã chọn ngay bây giờ?")) return;
+  try { const id = await savePost("draft"); if (id) { const ok = await doPublish(id); if (ok) resetCompose(); } } catch (e) { toast(e.message, true); load(); }
 };
 async function doPublish(id) {
-  busy("Đang đăng lên Threads (bài có ảnh mất lâu hơn, khoảng 30–90 giây). Đừng đóng trang...");
-  try { const r = await api("POST", `/api/posts/${id}/publish`); toast("Đã đăng lên Threads."); if (r.permalink) window.open(r.permalink, "_blank"); }
-  catch (e) { toast(e.message, true); }
+  busy("Đang đăng lên các kênh đã chọn (bài có ảnh/video mất lâu hơn). Đừng đóng trang...");
+  let allOk = false;
+  try {
+    const r = await api("POST", `/api/posts/${id}/publish`);
+    const entries = Object.entries(r.results || {});
+    const ok = entries.filter(([, v]) => v.ok), bad = entries.filter(([, v]) => !v.ok);
+    const names = list => list.map(([k]) => PLABEL[k] || k).join(", ");
+    allOk = !bad.length;
+    if (bad.length) toast(`Đã đăng: ${names(ok) || "không có"}. Lỗi: ${bad.map(([k, v]) => `${PLABEL[k] || k} (${v.error})`).join("; ")}`, true);
+    else toast(`Đã đăng lên ${names(ok)}.`);
+    if (r.permalink) window.open(r.permalink, "_blank");
+  } catch (e) { toast(e.message, true); }
   finally { busy(""); load(); }
+  return allOk;
 }
 
 // ---------- hàng chờ
 function card(p, idx) {
   const isEdit = editing === p.id;
+  const targets = (p.targets && p.targets.length) ? p.targets : ["threads"];
   const thumbs = p.images.length ? `<div class="thumbs">${p.images.map(x => `<img src="${imgSrc(x)}" alt="" loading="lazy">`).join("")}</div>` : "";
+  const videoLine = p.video ? `<div class="muted" style="font-size:13px;margin-top:6px">Video: ${esc(p.video)}</div>` : "";
+  const results = (p.results || []).map(r => `<span class="badge ${r.status === "posted" ? "b-approved" : "b-failed"}" title="${esc(r.error || "")}">${PLABEL[r.platform] || r.platform}: ${r.status === "posted" ? "đã đăng" : "lỗi"}</span>${r.permalink ? ` <a href="${esc(r.permalink)}" target="_blank" rel="noopener">mở</a>` : ""}`).join(" ");
   const body = isEdit
     ? `<textarea id="edit-${p.id}" style="min-height:200px">${esc(p.text)}</textarea>
+       <div class="row" style="justify-content:space-between;margin:10px 0 6px"><span class="muted counter">Kênh đăng (bấm để chọn/bỏ):</span></div>
+       <div class="row" id="etargets-${p.id}" style="gap:8px"></div>
+       <div class="row" style="margin-top:10px">
+         <label class="muted" style="display:flex;gap:8px;align-items:center;font-size:13px">Video:
+           <select id="evideo-${p.id}"></select></label>
+       </div>
        <div class="row" style="justify-content:space-between;margin:10px 0 6px"><span class="muted counter">Ảnh (bấm để chọn/bỏ):</span>
        <button class="btn" data-a="editrand" data-id="${p.id}">Random 1–2 ảnh</button></div>
        <div class="pick" id="epick-${p.id}"></div>`
-    : `<div class="text">${esc(p.text)}</div>${thumbs}`;
+    : `<div class="text">${esc(p.text)}</div>${thumbs}${videoLine}`;
   const btns = isEdit
     ? `<button class="btn primary" data-a="save" data-id="${p.id}">Lưu</button><button class="btn" data-a="cancel">Huỷ</button>`
     : `<button class="btn" data-a="edit" data-id="${p.id}">Sửa</button>
@@ -380,8 +502,9 @@ function card(p, idx) {
        <button class="btn" data-a="publish" data-id="${p.id}">Đăng ngay</button>
        <button class="btn danger" data-a="delete" data-id="${p.id}">Xoá</button>`;
   return `<div class="card"><div class="meta">${idx != null ? `<b>#${idx + 1}</b>` : ""}<span class="badge b-${p.status}">${STATUS[p.status]}</span>
-    <span>${esc(p.angle || "")}</span><span>${p.text.length} ký tự</span><span>${p.images.length ? p.images.length + " ảnh" : "không ảnh"}</span><span>tạo ${fmt(p.created_at)}</span></div>
-    ${body}${p.error ? `<div class="err">${esc(p.error)}</div>` : ""}<div class="row" style="margin-top:10px;clear:both">${btns}</div></div>`;
+    <span>${esc(p.angle || "")}</span><span>${p.text.length} ký tự</span><span>${p.images.length ? p.images.length + " ảnh" : "không ảnh"}</span>
+    <span>${targets.map(t => PLABEL[t] || t).join(" + ")}</span>${p.video ? "<span>video</span>" : ""}<span>tạo ${fmt(p.created_at)}</span></div>
+    ${body}${results ? `<div class="row" style="font-size:12px;margin-top:8px;gap:6px">${results}</div>` : ""}${p.error ? `<div class="err">${esc(p.error)}</div>` : ""}<div class="row" style="margin-top:10px;clear:both">${btns}</div></div>`;
 }
 function renderQueue() {
   const appr = S.posts.filter(p => p.status === "approved").sort((a, b) => (a.approved_at || "").localeCompare(b.approved_at || "") || a.id - b.id);
@@ -391,6 +514,10 @@ function renderQueue() {
   $("#q-draft").innerHTML = drafts.length ? drafts.map(p => card(p)).join("") : `<div class="empty">Không có nháp.</div>`;
   const ep = editing && $(`#epick-${editing}`);
   if (ep) { const draw = () => { ep.innerHTML = pickerHTML(editImages); bindPicker(ep, editImages, draw); }; draw(); }
+  const et = editing && $(`#etargets-${editing}`);
+  if (et) { et.innerHTML = targetChecks(editTargets); bindTargets(et, editTargets, () => {}); }
+  const ev = editing && $(`#evideo-${editing}`);
+  if (ev) { ev.innerHTML = videoOptions(editVideo); ev.onchange = () => { editVideo = ev.value; }; }
 }
 $("#set-auto").onchange = async e => {
   try {
@@ -408,18 +535,22 @@ document.addEventListener("click", async e => {
   const b = e.target.closest("button[data-a]"); if (!b) return;
   const id = +b.dataset.id, a = b.dataset.a;
   try {
-    if (a === "edit") { editing = id; editImages = [...S.posts.find(p => p.id === id).images]; renderQueue(); }
+    if (a === "edit") {
+      const p = S.posts.find(x => x.id === id);
+      editing = id; editImages = [...p.images]; editTargets = [...(p.targets || ["threads"])]; editVideo = p.video || ""; renderQueue();
+    }
     else if (a === "cancel") { editing = null; renderQueue(); }
     else if (a === "editrand") {
       const r = await api("POST", "/api/random-images"); editImages.splice(0, editImages.length, ...r.images);
       const ep = $(`#epick-${id}`), draw = () => { ep.innerHTML = pickerHTML(editImages); bindPicker(ep, editImages, draw); }; draw();
     }
-    else if (a === "save") { await api("PUT", `/api/posts/${id}`, {text: $(`#edit-${id}`).value, images: editImages}); editing = null; toast("Đã lưu."); load(); }
+    else if (a === "save") { await api("PUT", `/api/posts/${id}`, {text: $(`#edit-${id}`).value, images: editImages, targets: editTargets, video: editVideo}); editing = null; toast("Đã lưu."); load(); }
     else if (a === "approve") { await api("PUT", `/api/posts/${id}`, {status: "approved"}); toast("Đã duyệt."); load(); }
     else if (a === "unapprove") { await api("PUT", `/api/posts/${id}`, {status: "draft"}); load(); }
     else if (a === "delete") { if (confirm("Xoá bài này?")) { await api("DELETE", `/api/posts/${id}`); load(); } }
-    else if (a === "publish") { if (confirm("Đăng bài này lên Threads ngay bây giờ?")) await doPublish(id); }
+    else if (a === "publish") { if (confirm("Đăng bài này lên các kênh đã chọn ngay bây giờ?")) await doPublish(id); }
     else if (a === "imgdel") { if (confirm("Xoá ảnh này khỏi kho?")) { await api("DELETE", `/api/images/${encodeURIComponent(b.dataset.name)}`); load(); } }
+    else if (a === "vdel") { if (confirm("Xoá video này khỏi kho?")) { await api("DELETE", `/api/videos/${encodeURIComponent(b.dataset.name)}`); load(); } }
   } catch (err) { toast(err.message, true); }
 });
 
@@ -448,16 +579,62 @@ const drop = $("#drop");
 ["dragleave", "drop"].forEach(ev => drop.addEventListener(ev, e => { e.preventDefault(); drop.classList.remove("over"); }));
 drop.addEventListener("drop", e => upload(e.dataTransfer.files));
 
+// ---------- kho video
+function renderVideos() {
+  $("#videos").innerHTML = (S.videos || []).length ? S.videos.map(v => `<div class="card">
+    <video src="/video/${encodeURIComponent(v.name)}" controls preload="metadata" style="width:100%;max-height:220px;background:#000;border-radius:8px"></video>
+    <div class="imgname">${esc(v.name)} · ${fmtSize(v.size)}</div>
+    <div class="row" style="margin-top:8px"><button class="btn danger" data-a="vdel" data-name="${esc(v.name)}">Xoá</button></div></div>`).join("")
+    : `<div class="empty">Kho video đang trống.</div>`;
+}
+async function uploadVideos(files) {
+  if (!files || !files.length) return null;
+  const fd = new FormData(); [...files].forEach(f => fd.append("files", f));
+  busy(`Đang thêm ${files.length} video vào kho...`);
+  try {
+    const r = await api("POST", "/api/videos", fd, true);
+    toast(`Đã thêm ${r.saved.length} video${r.skipped.length ? `, bỏ qua ${r.skipped.length} file không hợp lệ` : ""}.`);
+    await load();
+    if (r.saved.length) { cur.video = r.saved[r.saved.length - 1]; renderVideoPick(); renderPreview(); runCheck(); }
+    return r;
+  } catch (e) { toast(e.message, true); return null; }
+  finally { busy(""); }
+}
+$("#btn-addvideo").onclick = () => $("#file3").click();
+$("#file3").onchange = async e => { await uploadVideos(e.target.files); e.target.value = ""; };
+$("#vfile").onchange = async e => { await uploadVideos(e.target.files); e.target.value = ""; };
+const vdrop = $("#vdrop");
+["dragenter", "dragover"].forEach(ev => vdrop.addEventListener(ev, e => { e.preventDefault(); vdrop.classList.add("over"); }));
+["dragleave", "drop"].forEach(ev => vdrop.addEventListener(ev, e => { e.preventDefault(); vdrop.classList.remove("over"); }));
+vdrop.addEventListener("drop", e => uploadVideos(e.dataTransfer.files));
+
+// ---------- kênh
+function renderPlatforms() {
+  $("#data-dir").textContent = S.data_dir || "";
+  $("#platforms").innerHTML = platformKeys().map(k => {
+    const v = S.platforms[k];
+    return `<div class="card"><div class="meta"><span class="badge ${v.configured ? "b-approved" : "b-failed"}">${v.configured ? "Đã cấu hình" : "Chưa cấu hình"}</span><b>${PLABEL[k]}</b></div>
+      <div class="muted" style="font-size:14px">${esc(v.note || "")}</div>
+      <div class="imgname">File: ${(v.files || []).map(esc).join(", ")}</div></div>`;
+  }).join("");
+}
+
 // ---------- đã đăng
 function posted() { return S.posts.filter(p => p.status === "posted").sort((a, b) => (b.posted_at || "").localeCompare(a.posted_at || "")); }
 function renderPosted() {
   const rows = posted();
   const last = rows.map(p => p.metrics_at).filter(Boolean).sort().pop();
   $("#metrics-note").textContent = last ? `Số liệu cập nhật lần cuối: ${fmt(last)}` : "Chưa có số liệu. Bấm 'Cập nhật số liệu từ Threads' (cần quyền threads_manage_insights).";
-  $("#posted-table").innerHTML = rows.length ? `<thead><tr><th>Thời gian</th><th>Nội dung</th><th class="num">Xem</th><th class="num">Tim</th><th class="num">Bình luận</th><th class="num">Đăng lại</th><th>Link</th></tr></thead><tbody>` +
-    rows.map(p => `<tr><td>${fmt(p.posted_at)}</td><td>${esc(p.text.split("\n")[0].slice(0, 90))}<div class="muted" style="font-size:12px">${esc(p.angle || "")}</div></td>
+  $("#posted-table").innerHTML = rows.length ? `<thead><tr><th>Thời gian</th><th>Nội dung</th><th>Kênh</th><th class="num">Xem</th><th class="num">Tim</th><th class="num">Bình luận</th><th class="num">Đăng lại</th><th>Link</th></tr></thead><tbody>` +
+    rows.map(p => {
+      const results = p.results || [];
+      const links = results.filter(r => r.permalink).map(r => `<a href="${esc(r.permalink)}" target="_blank" rel="noopener">${PLABEL[r.platform] || r.platform}</a>`).join(", ");
+      const failed = results.filter(r => r.status === "failed").map(r => `${PLABEL[r.platform] || r.platform} lỗi`).join(", ");
+      return `<tr><td>${fmt(p.posted_at)}</td><td>${esc(p.text.split("\n")[0].slice(0, 90))}<div class="muted" style="font-size:12px">${esc(p.angle || "")}</div></td>
+      <td>${links || (p.permalink ? `<a href="${esc(p.permalink)}" target="_blank" rel="noopener">Threads</a>` : `<span class="muted">–</span>`)}${failed ? `<div class="err" style="padding:2px 6px;font-size:11px">${esc(failed)}</div>` : ""}</td>
       <td class="num">${n(p.views)}</td><td class="num">${n(p.likes)}</td><td class="num">${n(p.replies)}</td><td class="num">${n(p.reposts)}</td>
-      <td>${p.permalink ? `<a href="${esc(p.permalink)}" target="_blank" rel="noopener">Mở bài</a>` : `<span class="muted">chưa có</span>`}</td></tr>`).join("") + "</tbody>"
+      <td>${p.permalink ? `<a href="${esc(p.permalink)}" target="_blank" rel="noopener">Mở bài</a>` : `<span class="muted">chưa có</span>`}</td></tr>`;
+    }).join("") + "</tbody>"
     : `<tr><td class="empty">Chưa có bài nào được đăng qua tool.</td></tr>`;
 }
 $("#btn-metrics").onclick = async () => {

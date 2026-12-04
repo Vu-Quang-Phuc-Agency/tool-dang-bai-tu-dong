@@ -11,15 +11,16 @@ from werkzeug.utils import secure_filename
 
 import core
 import generator
+import platforms
 
-HOST = "127.0.0.1"
+HOST = os.environ.get("HOST", "127.0.0.1")
 PORT = int(os.environ.get("PORT", 5050))
 URL = f"http://{HOST}:{PORT}"
 STATIC = pathlib.Path(__file__).resolve().parent / "static"
 IMG_EXT = {".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"}
 
 app = Flask(__name__, static_folder=None)
-app.config["MAX_CONTENT_LENGTH"] = 200 * 1024 * 1024
+app.config["MAX_CONTENT_LENGTH"] = int(os.environ.get("MAX_UPLOAD_MB", "4096")) * 1024 * 1024
 
 
 def fail(msg, code=400):
@@ -37,9 +38,12 @@ def clean_images(names):
     return out[:core.MAX_IMAGES]
 
 
-def post_dict(r):
+def post_dict(r, results=None):
     d = dict(r)
     d["images"] = core.existing_images(core.split_images(d.pop("image", "")))
+    d["targets"] = core.split_targets(d.get("targets")) or ["threads"]
+    d["video"] = d.get("video") or ""
+    d["results"] = results or []
     return d
 
 
@@ -57,13 +61,18 @@ def image_file(name):
 def state():
     core.sync_images()
     con = core.db()
-    posts = [post_dict(r) for r in con.execute("SELECT * FROM posts ORDER BY id DESC")]
+    results = {}
+    for r in con.execute("SELECT * FROM post_targets ORDER BY platform"):
+        results.setdefault(r["post_id"], []).append(dict(r))
+    posts = [post_dict(r, results.get(r["id"], []))
+             for r in con.execute("SELECT * FROM posts ORDER BY id DESC")]
     images = [dict(r) for r in con.execute("SELECT name, added_at FROM images ORDER BY added_at DESC")
               if (core.IMAGE_DIR / r["name"]).is_file()]
     used = {p["text"] for p in posts}
     bank_left = sum(1 for c in core.load_bank() if c["text"] not in used)
-    return jsonify(posts=posts, images=images, bank_left=bank_left, angles=list(generator.ANGLES),
-                   styles=generator.STYLES,
+    return jsonify(posts=posts, images=images, videos=core.list_videos(),
+                   platforms=platforms.platform_status(), data_dir=str(core.DATA_DIR),
+                   bank_left=bank_left, angles=list(generator.ANGLES), styles=generator.STYLES,
                    settings=core.get_settings(), max_images=core.MAX_IMAGES)
 
 
@@ -100,7 +109,15 @@ def rand_images():
 @app.post("/api/check")
 def check():
     d = request.json or {}
-    return jsonify(problems=core.problems(d.get("text", ""), bool(d.get("images"))))
+    targets = core.clean_targets(d.get("targets"))
+    problems = core.problems(d.get("text", ""), bool(d.get("images")))
+    problems += core.target_problems(targets, d.get("video") or "")
+    return jsonify(problems=problems)
+
+
+def clean_video(name):
+    name = secure_filename(name or "")
+    return name if name and (core.VIDEO_DIR / name).is_file() else ""
 
 
 @app.get("/api/settings")
@@ -124,14 +141,16 @@ def create_post():
     if status not in ("draft", "approved"):
         return fail("Trạng thái không hợp lệ.")
     images = clean_images(d.get("images"))
-    errs = core.problems(text, bool(images))
+    targets = core.clean_targets(d.get("targets"))
+    video = clean_video(d.get("video"))
+    errs = core.problems(text, bool(images)) + core.target_problems(targets, video)
     if status == "approved" and errs:
         return fail("Bài chưa đạt: " + "; ".join(errs))
     con = core.db()
     ts = core.now()
-    cur = con.execute("INSERT INTO posts (text, angle, image, status, created_at, approved_at) "
-                      "VALUES (?,?,?,?,?,?)",
-                      (text, d.get("angle", ""), "|".join(images), status, ts,
+    cur = con.execute("INSERT INTO posts (text, angle, image, video, targets, status, created_at, approved_at) "
+                      "VALUES (?,?,?,?,?,?,?,?)",
+                      (text, d.get("angle", ""), "|".join(images), video, "|".join(targets), status, ts,
                        ts if status == "approved" else None))
     con.commit()
     return jsonify(id=cur.lastrowid)
@@ -148,17 +167,20 @@ def update_post(pid):
         return fail("Bài đã đăng thì không sửa được nữa.")
     text = d.get("text", p["text"]).strip()
     images = clean_images(d["images"]) if "images" in d else clean_images(p["image"])
+    targets = core.clean_targets(d["targets"]) if "targets" in d else core.clean_targets(p["targets"])
+    video = clean_video(d["video"]) if "video" in d else (p["video"] or "")
     status = d.get("status", p["status"])
     if status == "failed":
         status = "draft"
-    errs = core.problems(text, bool(images))
+    errs = core.problems(text, bool(images)) + core.target_problems(targets, video)
     if status == "approved" and errs:
         return fail("Bài chưa đạt: " + "; ".join(errs))
     approved_at = p["approved_at"]
     if status == "approved" and p["status"] != "approved":
         approved_at = core.now()
-    con.execute("UPDATE posts SET text=?, image=?, status=?, approved_at=?, error='' WHERE id=?",
-                (text, "|".join(images), status, approved_at, pid))
+    con.execute("UPDATE posts SET text=?, image=?, video=?, targets=?, status=?, approved_at=?, error='' "
+                "WHERE id=?",
+                (text, "|".join(images), video, "|".join(targets), status, approved_at, pid))
     con.commit()
     return jsonify(ok=True)
 
@@ -166,7 +188,9 @@ def update_post(pid):
 @app.delete("/api/posts/<int:pid>")
 def delete_post(pid):
     con = core.db()
-    con.execute("DELETE FROM posts WHERE id=? AND status != 'posted'", (pid,))
+    cur = con.execute("DELETE FROM posts WHERE id=? AND status != 'posted'", (pid,))
+    if cur.rowcount:
+        con.execute("DELETE FROM post_targets WHERE post_id=?", (pid,))
     con.commit()
     return jsonify(ok=True)
 
@@ -174,10 +198,19 @@ def delete_post(pid):
 @app.post("/api/posts/<int:pid>/publish")
 def publish(pid):
     try:
-        link = core.publish_post(pid)
+        results = core.publish_platforms(pid)
     except core.PostError as e:
         return fail(str(e))
-    return jsonify(permalink=link)
+    permalink = next((r.get("permalink") for r in results.values() if r.get("permalink")), "")
+    errors = [f"{k}: {v.get('error', '')}" for k, v in results.items() if not v.get("ok")]
+    if errors and not any(r.get("ok") for r in results.values()):
+        return fail("; ".join(errors))
+    return jsonify(results=results, permalink=permalink, errors=errors)
+
+
+@app.get("/api/platforms")
+def platform_info():
+    return jsonify(platforms=platforms.platform_status(), data_dir=str(core.DATA_DIR))
 
 
 @app.post("/api/metrics")
@@ -225,6 +258,46 @@ def delete_image(name):
     path = core.IMAGE_DIR / secure_filename(name)
     if path.is_file():
         path.unlink()
+    return jsonify(ok=True)
+
+
+@app.get("/video/<path:name>")
+def video_file(name):
+    return send_from_directory(core.VIDEO_DIR, name)
+
+
+@app.post("/api/videos")
+def upload_videos():
+    saved, skipped = [], []
+    for f in request.files.getlist("files"):
+        raw = f.filename or ""
+        ext = pathlib.Path(raw).suffix.lower()
+        if ext not in core.VIDEO_EXT:
+            skipped.append(raw)
+            continue
+        stem = secure_filename(pathlib.Path(raw).stem)[:60] or "video"
+        name, i = f"{stem}{ext}", 1
+        while (core.VIDEO_DIR / name).exists():
+            name = f"{stem}_{i}{ext}"
+            i += 1
+        f.save(core.VIDEO_DIR / name)
+        saved.append(name)
+    if not saved:
+        return fail("Không có video hợp lệ (nhận mp4, mov, webm, m4v).")
+    return jsonify(saved=saved, skipped=skipped)
+
+
+@app.delete("/api/videos/<name>")
+def delete_video(name):
+    name = secure_filename(name)
+    path = core.VIDEO_DIR / name
+    if not name or not path.is_file():
+        return fail("Không tìm thấy video.", 404)
+    con = core.db()
+    for r in con.execute("SELECT video FROM posts WHERE status IN ('draft','approved','failed')"):
+        if r["video"] == name:
+            return fail("Video đang gắn vào bài chưa đăng. Bỏ video khỏi bài đó trước rồi xoá.")
+    path.unlink()
     return jsonify(ok=True)
 
 

@@ -6,7 +6,7 @@ import sys
 
 import core
 
-with open(core.HERE / "run_log.txt", "a", encoding="utf-8", buffering=1) as log:
+with open(core.DATA_DIR / "run_log.txt", "a", encoding="utf-8", buffering=1) as log:
     sys.stdout = sys.stderr = log
     print(f"\n----- {core.now()} -----")
     core.migrate_old_log()
