@@ -1,2 +1,0 @@
-# Dan API key ImgBB vao dong ngay ben duoi (lay o https://api.imgbb.com). Khong chia se file nay cho ai.
-c3f7472aa00978b8ccee06ba57a0bf6b

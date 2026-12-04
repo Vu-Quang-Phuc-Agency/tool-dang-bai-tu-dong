@@ -43,6 +43,18 @@ def post_dict(r):
     return d
 
 
+def account_id_from(value):
+    """Tài khoản được chọn; không chọn thì lấy tài khoản chính."""
+    if value in (None, "", "all"):
+        return core.default_account_id()
+    try:
+        aid = int(value)
+    except (TypeError, ValueError):
+        raise core.PostError("Tài khoản không hợp lệ.")
+    core.get_account(aid)   # báo lỗi nếu không tồn tại
+    return aid
+
+
 @app.get("/")
 def index():
     return send_from_directory(STATIC, "index.html")
@@ -62,17 +74,50 @@ def state():
               if (core.IMAGE_DIR / r["name"]).is_file()]
     used = {p["text"] for p in posts}
     bank_left = sum(1 for c in core.load_bank() if c["text"] not in used)
+    accounts = core.list_accounts()
+    for a in accounts:
+        a["posted"] = con.execute("SELECT COUNT(*) FROM posts WHERE account_id=? AND status='posted'",
+                                  (a["id"],)).fetchone()[0]
     return jsonify(posts=posts, images=images, bank_left=bank_left, angles=list(generator.ANGLES),
-                   styles=generator.STYLES,
-                   settings=core.get_settings(), max_images=core.MAX_IMAGES)
+                   styles=generator.STYLES, accounts=accounts, max_images=core.MAX_IMAGES)
 
 
-@app.get("/api/account")
-def account():
+@app.get("/api/accounts")
+def accounts_list():
+    return jsonify(accounts=core.list_accounts())
+
+
+@app.post("/api/accounts")
+def accounts_add():
+    d = request.json or {}
     try:
-        return jsonify(core.me())
+        aid = core.add_account(d.get("label", ""), d.get("token", ""))
     except core.PostError as e:
         return fail(str(e))
+    return jsonify(id=aid)
+
+
+@app.put("/api/accounts/<int:aid>")
+def accounts_update(aid):
+    try:
+        core.update_account(aid, request.json or {})
+    except core.PostError as e:
+        return fail(str(e))
+    except (ValueError, TypeError):
+        return fail("Giá trị phải là số nguyên.")
+    return jsonify(ok=True)
+
+
+@app.delete("/api/accounts/<int:aid>")
+def accounts_delete(aid):
+    con = core.db()
+    if con.execute("SELECT 1 FROM posts WHERE account_id=? AND status='posted'", (aid,)).fetchone():
+        return fail("Tài khoản này đã có bài đăng qua tool, không xoá được để giữ lịch sử. Hãy tắt tài khoản thay vì xoá.")
+    try:
+        core.delete_account(aid)
+    except core.PostError as e:
+        return fail(str(e))
+    return jsonify(ok=True)
 
 
 @app.post("/api/generate")
@@ -105,15 +150,22 @@ def check():
 
 @app.get("/api/settings")
 def get_settings():
-    return jsonify(core.get_settings())
+    try:
+        return jsonify(core.get_settings(account_id_from(request.args.get("account_id"))))
+    except core.PostError as e:
+        return fail(str(e))
 
 
 @app.put("/api/settings")
 def put_settings():
+    d = request.json or {}
     try:
-        return jsonify(core.save_settings(request.json or {}))
-    except (core.PostError, ValueError, TypeError) as e:
-        return fail(str(e) if isinstance(e, core.PostError) else "Giá trị phải là số nguyên.")
+        aid = account_id_from(d.get("account_id"))
+        return jsonify(core.save_settings(aid, d))
+    except core.PostError as e:
+        return fail(str(e))
+    except (ValueError, TypeError):
+        return fail("Giá trị phải là số nguyên.")
 
 
 @app.post("/api/posts")
@@ -127,12 +179,16 @@ def create_post():
     errs = core.problems(text, bool(images))
     if status == "approved" and errs:
         return fail("Bài chưa đạt: " + "; ".join(errs))
+    try:
+        aid = account_id_from(d.get("account_id"))
+    except core.PostError as e:
+        return fail(str(e))
     con = core.db()
     ts = core.now()
-    cur = con.execute("INSERT INTO posts (text, angle, image, status, created_at, approved_at) "
-                      "VALUES (?,?,?,?,?,?)",
+    cur = con.execute("INSERT INTO posts (text, angle, image, status, created_at, approved_at, account_id) "
+                      "VALUES (?,?,?,?,?,?,?)",
                       (text, d.get("angle", ""), "|".join(images), status, ts,
-                       ts if status == "approved" else None))
+                       ts if status == "approved" else None, aid))
     con.commit()
     return jsonify(id=cur.lastrowid)
 
@@ -182,8 +238,10 @@ def publish(pid):
 
 @app.post("/api/metrics")
 def metrics():
+    d = request.json or {}
     try:
-        n = core.refresh_metrics()
+        aid = None if d.get("account_id") in (None, "", "all") else account_id_from(d.get("account_id"))
+        n = core.refresh_metrics(aid)
     except core.PostError as e:
         return fail(str(e))
     return jsonify(updated=n)

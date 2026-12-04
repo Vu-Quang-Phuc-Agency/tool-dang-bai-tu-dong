@@ -21,6 +21,13 @@ Giữ cửa sổ đen mở trong lúc dùng; đóng nó là tắt tool. Lịch t
 - **Đã đăng**: thời gian, nội dung, lượt xem, tim, bình luận, đăng lại, và link mở bài. Bấm **Cập nhật số liệu từ Threads** để lấy số mới.
 - **Phân tích**: tổng quan, các bài nhiều bình luận nhất, bình luận trung bình theo góc bài, lượt xem trung bình theo giờ đăng.
 
+## Nhiều tài khoản Threads
+
+- Tab **Tài khoản**: thêm tài khoản bằng cách dán token (token lấy trong app Meta, mục User Token Generator, tài khoản phải đã chấp nhận lời mời tester). Mỗi tài khoản có giới hạn, công tắc Tự động đăng, nút bật/tắt, đổi token riêng.
+- Ô chọn ở góc trên: **Tất cả tài khoản** hoặc chọn một tài khoản. Bài mới được gắn vào tài khoản đang chọn; khi chọn "Tất cả", bài đi vào tài khoản đầu tiên đang bật.
+- Lịch đăng xử lý lần lượt từng tài khoản đang bật, cách nhau 45 giây. Mỗi tài khoản đăng tối đa 1 bài mỗi lượt và tuân theo giới hạn riêng.
+- Tài khoản đã có bài đăng qua tool không xoá được, chỉ tắt được, để giữ lịch sử.
+
 ## Lịch tự đăng
 
 - Task Scheduler, tên lịch **Threads - Dang bai tuyen creator**, chạy **mỗi 12 phút, suốt 24 giờ**.

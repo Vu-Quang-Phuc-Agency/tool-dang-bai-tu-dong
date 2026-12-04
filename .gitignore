@@ -1,0 +1,16 @@
+# Thông tin bí mật: không bao giờ đưa lên GitHub
+tool/token.txt
+tool/imgbb_key.txt
+tool/data.db
+tool/data.db-journal
+*.db
+*.db-journal
+
+# Dữ liệu chạy trên máy
+tool/run_log.txt
+tool/posted_log.json
+tool/kho_anh/
+
+# File tạm của Python
+__pycache__/
+*.pyc

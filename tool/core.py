@@ -1,4 +1,4 @@
-"""Phần lõi dùng chung cho web app và lịch tự đăng: dữ liệu, Threads API, ảnh, giới hạn đăng."""
+"""Phần lõi dùng chung cho web app và lịch tự đăng: dữ liệu, nhiều tài khoản Threads, ảnh, giới hạn đăng."""
 import datetime as dt
 import io
 import json
@@ -23,8 +23,10 @@ API = "https://graph.threads.net/v1.0"
 LITTERBOX = "https://litterbox.catbox.moe/resources/internals/api.php"
 MAX_CHARS = 500
 MAX_IMAGES = 10
-DEFAULT_SETTINGS = {"per_hour": 5, "per_day": 120, "min_gap": 10, "auto_mode": 1}
-API_DAILY_CAP = 250   # giới hạn của chính Threads API
+LIMIT_KEYS = ("per_hour", "per_day", "min_gap", "auto_mode")
+DEFAULT_SETTINGS = {"per_hour": 5, "per_day": 120, "min_gap": 10, "auto_mode": 1}   # tài khoản chính cũ
+NEW_ACCOUNT_SETTINGS = {"per_hour": 2, "per_day": 30, "min_gap": 20, "auto_mode": 1}  # tài khoản thêm mới
+API_DAILY_CAP = 250   # giới hạn của chính Threads API, tính riêng cho từng tài khoản
 
 EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
 MONEY_RE = re.compile(r"\d[\d.,]*\s*(k|tr|triệu|trieu|đ|vnđ|vnd|usd|đô)\b|\d[\d.,]*\s*\$|\$\s*\d",
@@ -55,6 +57,15 @@ def db():
     con.execute("""CREATE TABLE IF NOT EXISTS images (
         name TEXT PRIMARY KEY, public_url TEXT DEFAULT '', added_at TEXT)""")
     con.execute("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)")
+    con.execute("""CREATE TABLE IF NOT EXISTS accounts (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        label TEXT DEFAULT '', username TEXT DEFAULT '', threads_user_id TEXT DEFAULT '',
+        token TEXT NOT NULL, enabled INTEGER DEFAULT 1,
+        per_hour INTEGER, per_day INTEGER, min_gap INTEGER, auto_mode INTEGER,
+        created_at TEXT, error TEXT DEFAULT '')""")
+    cols = {r["name"] for r in con.execute("PRAGMA table_info(posts)")}
+    if "account_id" not in cols:
+        con.execute("ALTER TABLE posts ADD COLUMN account_id INTEGER DEFAULT 1")
     con.commit()
     return con
 
@@ -72,17 +83,120 @@ def existing_images(names):
     return [n for n in names if (IMAGE_DIR / n).is_file()]
 
 
-def get_settings():
+def read_token_file():
+    if not TOKEN_FILE.exists():
+        return None
+    for line in TOKEN_FILE.read_text(encoding="utf-8-sig").splitlines():
+        line = line.strip()
+        if line and not line.startswith("#"):
+            return line
+    return None
+
+
+# ---------------------------------------------------------------- tài khoản
+
+def ensure_default_account():
+    """Lần đầu chạy bản nhiều tài khoản: chuyển token trong token.txt và giới hạn cũ thành tài khoản số 1."""
+    con = db()
+    if con.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]:
+        return
+    token = read_token_file()
+    if not token:
+        return
     s = dict(DEFAULT_SETTINGS)
-    for r in db().execute("SELECT key, value FROM settings"):
+    for r in con.execute("SELECT key, value FROM settings"):
         if r["key"] in s:
             s[r["key"]] = int(r["value"])
-    return s
+    con.execute("INSERT INTO accounts (id, label, token, enabled, per_hour, per_day, min_gap, auto_mode, created_at) "
+                "VALUES (1, 'Tài khoản chính', ?, 1, ?, ?, ?, ?, ?)",
+                (token, s["per_hour"], s["per_day"], s["min_gap"], s["auto_mode"], now()))
+    con.execute("UPDATE posts SET account_id=1 WHERE account_id IS NULL")
+    con.commit()
+    try:
+        info = me(token)
+        con.execute("UPDATE accounts SET username=?, threads_user_id=? WHERE id=1", (info["username"], info["id"]))
+        con.commit()
+    except PostError:
+        pass
 
 
-def save_settings(values):
-    s = get_settings()
-    for k in DEFAULT_SETTINGS:
+def list_accounts(include_token=False):
+    ensure_default_account()
+    rows = [dict(r) for r in db().execute("SELECT * FROM accounts ORDER BY id")]
+    if not include_token:
+        for r in rows:
+            r.pop("token", None)
+    return rows
+
+
+def get_account(aid):
+    ensure_default_account()
+    r = db().execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()
+    if not r:
+        raise PostError("Không tìm thấy tài khoản này. Thêm tài khoản ở tab Tài khoản.")
+    return dict(r)
+
+
+def default_account_id():
+    accs = list_accounts()
+    if not accs:
+        raise PostError("Chưa có tài khoản Threads nào. Vào tab Tài khoản để thêm token.")
+    return accs[0]["id"]
+
+
+def add_account(label, token):
+    token = (token or "").strip()
+    if not token:
+        raise PostError("Chưa dán token.")
+    info = me(token)       # kiểm tra token có dùng được không
+    con = db()
+    if con.execute("SELECT 1 FROM accounts WHERE threads_user_id=? OR username=?",
+                   (info["id"], info["username"])).fetchone():
+        raise PostError(f"Tài khoản @{info['username']} đã có trong tool. Muốn đổi token thì sửa ở dòng của tài khoản đó.")
+    s = NEW_ACCOUNT_SETTINGS
+    cur = con.execute("INSERT INTO accounts (label, username, threads_user_id, token, enabled, per_hour, per_day, "
+                      "min_gap, auto_mode, created_at) VALUES (?,?,?,?,1,?,?,?,?,?)",
+                      ((label or "").strip() or info["username"], info["username"], info["id"], token,
+                       s["per_hour"], s["per_day"], s["min_gap"], s["auto_mode"], now()))
+    con.commit()
+    return cur.lastrowid
+
+
+def update_account(aid, values):
+    acc = get_account(aid)
+    con = db()
+    if "token" in values and (values["token"] or "").strip():
+        token = values["token"].strip()
+        info = me(token)
+        if acc["threads_user_id"] and info["id"] != acc["threads_user_id"]:
+            raise PostError(f"Token này là của @{info['username']}, không phải @{acc['username']}.")
+        con.execute("UPDATE accounts SET token=?, username=?, threads_user_id=?, error='' WHERE id=?",
+                    (token, info["username"], info["id"], aid))
+    if "label" in values:
+        con.execute("UPDATE accounts SET label=? WHERE id=?", ((values["label"] or "").strip(), aid))
+    if "enabled" in values:
+        con.execute("UPDATE accounts SET enabled=? WHERE id=?", (1 if values["enabled"] else 0, aid))
+    con.commit()
+    if any(k in values for k in LIMIT_KEYS):
+        save_settings(aid, values)
+
+
+def delete_account(aid):
+    get_account(aid)
+    con = db()
+    con.execute("DELETE FROM posts WHERE account_id=? AND status IN ('draft','approved','failed')", (aid,))
+    con.execute("DELETE FROM accounts WHERE id=?", (aid,))
+    con.commit()
+
+
+def get_settings(aid=None):
+    acc = get_account(aid or default_account_id())
+    return {k: int(acc[k] if acc[k] is not None else DEFAULT_SETTINGS[k]) for k in LIMIT_KEYS}
+
+
+def save_settings(aid, values):
+    s = get_settings(aid)
+    for k in LIMIT_KEYS:
         if k in values:
             v = int(values[k])
             if v < 0:
@@ -92,10 +206,10 @@ def save_settings(values):
         raise PostError("Số bài mỗi giờ và mỗi ngày phải từ 1 trở lên.")
     s["auto_mode"] = 1 if s["auto_mode"] else 0
     if s["per_day"] > API_DAILY_CAP:
-        raise PostError(f"Threads API chỉ cho tối đa {API_DAILY_CAP} bài/ngày.")
+        raise PostError(f"Threads API chỉ cho tối đa {API_DAILY_CAP} bài/ngày cho mỗi tài khoản.")
     con = db()
-    for k, v in s.items():
-        con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)", (k, str(v)))
+    con.execute("UPDATE accounts SET per_hour=?, per_day=?, min_gap=?, auto_mode=? WHERE id=?",
+                (s["per_hour"], s["per_day"], s["min_gap"], s["auto_mode"], aid))
     con.commit()
     return s
 
@@ -111,8 +225,8 @@ def migrate_old_log():
     for e in json.loads(OLD_LOG.read_text(encoding="utf-8")):
         if e.get("dry_run") or not e.get("id"):
             continue
-        con.execute("INSERT INTO posts (text, angle, status, created_at, posted_at, thread_id) "
-                    "VALUES (?,?,?,?,?,?)",
+        con.execute("INSERT INTO posts (text, angle, status, created_at, posted_at, thread_id, account_id) "
+                    "VALUES (?,?,?,?,?,?,1)",
                     (e.get("text") or caps.get(e["title"], e["title"]), e["title"], "posted",
                      e["time"], e["time"], e["id"]))
     con.commit()
@@ -150,7 +264,7 @@ def problems(text: str, has_images: bool = False):
 
 
 def bank_pick():
-    """Lấy bài viết sẵn chưa từng dùng, theo thứ tự trong file."""
+    """Lấy bài viết sẵn chưa từng dùng ở bất kỳ tài khoản nào, theo thứ tự trong file."""
     used = {r["text"] for r in db().execute("SELECT text FROM posts")}
     fresh = [c for c in load_bank() if c["text"] not in used]
     return fresh[0] if fresh else None
@@ -269,20 +383,9 @@ def upload_temp(path: pathlib.Path) -> str:
 
 # ---------------------------------------------------------------- Threads API
 
-def read_token():
-    if not TOKEN_FILE.exists():
-        return None
-    for line in TOKEN_FILE.read_text(encoding="utf-8-sig").splitlines():
-        line = line.strip()
-        if line and not line.startswith("#"):
-            return line
-    return None
-
-
-def _call(method, path, params):
-    token = read_token()
+def _call(method, path, params, token):
     if not token:
-        raise PostError("Chưa có token: dán token Threads vào tool\\token.txt.")
+        raise PostError("Tài khoản chưa có token.")
     params = dict(params, access_token=token)
     url = f"{API}/{path}"
     try:
@@ -303,16 +406,16 @@ def _call(method, path, params):
         raise PostError(f"Không kết nối được Threads: {e.reason}")
 
 
-def me():
-    return _call("GET", "me", {"fields": "id,username"})
+def me(token):
+    return _call("GET", "me", {"fields": "id,username"}, token)
 
 
-def wait_ready(container_id, timeout=120):
+def wait_ready(container_id, token, timeout=120):
     """Chờ Threads xử lý xong container (ảnh cần vài giây để tải về)."""
     start = time.time()
     time.sleep(3)
     while True:
-        info = _call("GET", container_id, {"fields": "status,error_message"})
+        info = _call("GET", container_id, {"fields": "status,error_message"}, token)
         status = info.get("status")
         if status in ("FINISHED", "PUBLISHED"):
             return
@@ -323,44 +426,49 @@ def wait_ready(container_id, timeout=120):
         time.sleep(5)
 
 
-def check_limits():
-    s = get_settings()
+def check_limits(aid):
+    s = get_settings(aid)
     con = db()
-    n_day = con.execute("SELECT COUNT(*) FROM posts WHERE status='posted' AND posted_at LIKE ?",
-                        (dt.date.today().isoformat() + "%",)).fetchone()[0]
+    who = f"@{get_account(aid)['username'] or aid}"
+    n_day = con.execute("SELECT COUNT(*) FROM posts WHERE account_id=? AND status='posted' AND posted_at LIKE ?",
+                        (aid, dt.date.today().isoformat() + "%")).fetchone()[0]
     if n_day >= min(s["per_day"], API_DAILY_CAP):
-        raise PostError(f"Hôm nay đã đăng {n_day} bài, chạm giới hạn {s['per_day']} bài/ngày.")
+        raise PostError(f"{who}: hôm nay đã đăng {n_day} bài, chạm giới hạn {s['per_day']} bài/ngày.")
     hour_ago = (dt.datetime.now() - dt.timedelta(hours=1)).isoformat(timespec="seconds")
-    n_hour = con.execute("SELECT COUNT(*) FROM posts WHERE status='posted' AND posted_at > ?",
-                         (hour_ago,)).fetchone()[0]
+    n_hour = con.execute("SELECT COUNT(*) FROM posts WHERE account_id=? AND status='posted' AND posted_at > ?",
+                         (aid, hour_ago)).fetchone()[0]
     if n_hour >= s["per_hour"]:
-        raise PostError(f"Đã đăng {n_hour} bài trong 60 phút qua, chạm giới hạn {s['per_hour']} bài/giờ.")
-    last = con.execute("SELECT posted_at FROM posts WHERE status='posted' "
-                       "ORDER BY posted_at DESC LIMIT 1").fetchone()
+        raise PostError(f"{who}: đã đăng {n_hour} bài trong 60 phút qua, chạm giới hạn {s['per_hour']} bài/giờ.")
+    last = con.execute("SELECT posted_at FROM posts WHERE account_id=? AND status='posted' "
+                       "ORDER BY posted_at DESC LIMIT 1", (aid,)).fetchone()
     if last and s["min_gap"]:
         mins = (dt.datetime.now() - dt.datetime.fromisoformat(last[0])).total_seconds() / 60
         if mins < s["min_gap"]:
-            raise PostError(f"Bài gần nhất mới đăng {int(mins)} phút trước, "
+            raise PostError(f"{who}: bài gần nhất mới đăng {int(mins)} phút trước, "
                             f"cần cách ít nhất {s['min_gap']} phút.")
 
 
 def publish_post(post_id):
-    """Đăng một bài lên Threads (chữ, 1 ảnh, hoặc nhiều ảnh dạng carousel). Trả về permalink."""
+    """Đăng một bài lên Threads bằng tài khoản của bài (chữ, 1 ảnh, hoặc album). Trả về permalink."""
     con = db()
     p = con.execute("SELECT * FROM posts WHERE id=?", (post_id,)).fetchone()
     if not p:
         raise PostError("Không tìm thấy bài.")
     if p["status"] == "posted":
         raise PostError("Bài này đã đăng rồi.")
+    acc = get_account(p["account_id"] or default_account_id())
+    if not acc["enabled"]:
+        raise PostError(f"Tài khoản @{acc['username']} đang tạm tắt.")
+    token = acc["token"]
     images = existing_images(split_images(p["image"]))[:MAX_IMAGES]
     errs = problems(p["text"], bool(images))
     if errs:
         raise PostError("Bài chưa đạt: " + "; ".join(errs))
-    check_limits()
-    user_id = me()["id"]
+    check_limits(acc["id"])
+    user_id = acc["threads_user_id"] or me(token)["id"]
 
-    # Ảnh nào tải lên Litterbox không được thì bỏ ảnh đó; không tải được ảnh nào thì đăng dạng chữ,
-    # để lịch không bị kẹt mỗi khi Litterbox trục trặc.
+    # Ảnh nào tải lên không được thì bỏ ảnh đó; không tải được ảnh nào thì đăng dạng chữ,
+    # để lịch không bị kẹt mỗi khi chỗ lưu ảnh trục trặc.
     urls, kept = [], []
     for n in images:
         try:
@@ -374,21 +482,21 @@ def publish_post(post_id):
 
     try:
         if not urls:
-            c = _call("POST", f"{user_id}/threads", {"media_type": "TEXT", "text": p["text"]})
+            c = _call("POST", f"{user_id}/threads", {"media_type": "TEXT", "text": p["text"]}, token)
         elif len(urls) == 1:
             c = _call("POST", f"{user_id}/threads",
-                      {"media_type": "IMAGE", "image_url": urls[0], "text": p["text"]})
+                      {"media_type": "IMAGE", "image_url": urls[0], "text": p["text"]}, token)
         else:
             children = []
             for u in urls:
                 item = _call("POST", f"{user_id}/threads",
-                             {"media_type": "IMAGE", "image_url": u, "is_carousel_item": "true"})
-                wait_ready(item["id"])
+                             {"media_type": "IMAGE", "image_url": u, "is_carousel_item": "true"}, token)
+                wait_ready(item["id"], token)
                 children.append(item["id"])
             c = _call("POST", f"{user_id}/threads",
-                      {"media_type": "CAROUSEL", "children": ",".join(children), "text": p["text"]})
-        wait_ready(c["id"])
-        res = _call("POST", f"{user_id}/threads_publish", {"creation_id": c["id"]})
+                      {"media_type": "CAROUSEL", "children": ",".join(children), "text": p["text"]}, token)
+        wait_ready(c["id"], token)
+        res = _call("POST", f"{user_id}/threads_publish", {"creation_id": c["id"]}, token)
     except PostError as e:
         con.execute("UPDATE posts SET status='failed', error=? WHERE id=?", (str(e), post_id))
         con.commit()
@@ -396,7 +504,7 @@ def publish_post(post_id):
 
     permalink = ""
     try:
-        permalink = _call("GET", res["id"], {"fields": "permalink"}).get("permalink", "")
+        permalink = _call("GET", res["id"], {"fields": "permalink"}, token).get("permalink", "")
     except PostError:
         pass
     con.execute("UPDATE posts SET status='posted', posted_at=?, thread_id=?, permalink=?, image=?, error='' "
@@ -405,22 +513,26 @@ def publish_post(post_id):
     return permalink
 
 
-def refresh_metrics():
+def refresh_metrics(aid=None):
     """Lấy lượt xem, tim, trả lời... của các bài đã đăng. Cần quyền threads_manage_insights."""
     con = db()
-    rows = con.execute("SELECT id, thread_id, permalink FROM posts "
-                       "WHERE status='posted' AND thread_id != ''").fetchall()
+    tokens = {a["id"]: a["token"] for a in list_accounts(include_token=True)}
+    q = "SELECT id, thread_id, permalink, account_id FROM posts WHERE status='posted' AND thread_id != ''"
+    rows = con.execute(q + (" AND account_id=?" if aid else ""), ((aid,) if aid else ())).fetchall()
     updated = 0
     for r in rows:
+        token = tokens.get(r["account_id"])
+        if not token:
+            continue
         if not r["permalink"]:
             try:
-                link = _call("GET", r["thread_id"], {"fields": "permalink"}).get("permalink", "")
+                link = _call("GET", r["thread_id"], {"fields": "permalink"}, token).get("permalink", "")
                 con.execute("UPDATE posts SET permalink=? WHERE id=?", (link, r["id"]))
             except PostError:
                 pass
         try:
             data = _call("GET", f"{r['thread_id']}/insights",
-                         {"metric": "views,likes,replies,reposts,quotes"})
+                         {"metric": "views,likes,replies,reposts,quotes"}, token)
         except PostError as e:
             con.commit()
             if "permission" in str(e).lower() or "(403)" in str(e) or "(400)" in str(e):
@@ -436,10 +548,10 @@ def refresh_metrics():
     return updated
 
 
-def post_next_approved():
-    """Dùng cho lịch tự đăng: đăng bài đã duyệt lâu nhất."""
-    p = db().execute("SELECT id FROM posts WHERE status='approved' "
-                     "ORDER BY approved_at ASC, id ASC LIMIT 1").fetchone()
+def post_next_approved(aid):
+    """Dùng cho lịch tự đăng: đăng bài đã duyệt lâu nhất của một tài khoản."""
+    p = db().execute("SELECT id FROM posts WHERE status='approved' AND account_id=? "
+                     "ORDER BY approved_at ASC, id ASC LIMIT 1", (aid,)).fetchone()
     if not p:
         return None
     return p["id"], publish_post(p["id"])
@@ -449,16 +561,17 @@ def _first_line(text):
     return text.strip().split("\n", 1)[0].strip().lower()
 
 
-def make_auto_post():
-    """Tự tạo một bài mới (không trùng bài đã có) kèm 1-2 ảnh ngẫu nhiên. Trả về (góc bài, caption, ảnh).
-    Xen kẽ theo công thức: cứ 3 bài thì 2 bài khoe ngắn, 1 bài tuyển dài.
-    Bài tuyển dài ưu tiên lấy từ kho bài viết sẵn, hết kho thì tự ghép."""
+def make_auto_post(aid):
+    """Tự tạo một bài mới kèm 1-2 ảnh ngẫu nhiên. Trả về (góc bài, caption, ảnh).
+    Không trùng bài nào đã có ở mọi tài khoản, không lặp câu mở đầu của các bài gần nhất trên mọi tài khoản.
+    Xen kẽ theo công thức: cứ 3 bài thì 2 bài khoe ngắn, 1 bài tuyển dài (ưu tiên kho bài viết sẵn)."""
     import generator
     con = db()
-    rows = con.execute("SELECT text, angle FROM posts ORDER BY id DESC").fetchall()
+    rows = con.execute("SELECT text, angle, account_id FROM posts ORDER BY id DESC").fetchall()
+    n_acc = max(1, con.execute("SELECT COUNT(*) FROM accounts WHERE enabled=1").fetchone()[0])
     used_texts = {r["text"].strip() for r in rows}
-    recent_openers = {_first_line(r["text"]) for r in rows[:4]}   # không lặp câu mở đầu của 4 bài gần nhất
-    n_auto = sum(1 for r in rows if (r["angle"] or "").startswith("Tự động"))
+    recent_openers = {_first_line(r["text"]) for r in rows[:3 + n_acc]}
+    n_auto = sum(1 for r in rows if (r["angle"] or "").startswith("Tự động") and r["account_id"] == aid)
     style = ["Khoe ngắn", "Bài tuyển dài", "Khoe ngắn"][n_auto % 3]
     if style == "Khoe ngắn" and n_auto % 6 == 5:   # cứ 6 bài tự động thì có 1 bài tổng kết tuần
         style = "Tổng kết tuần"
@@ -467,7 +580,7 @@ def make_auto_post():
         c = bank_pick()
         if c:
             return f"Tự động – {c['title']}", c["text"], random_images()
-    for _ in range(60):
+    for _ in range(80):
         r = generator.generate(style=style)
         if not r:
             continue
@@ -478,13 +591,13 @@ def make_auto_post():
     raise PostError("Không ghép được caption mới không trùng bài cũ. Nhắn Claude bổ sung kho câu hoặc viết thêm bài.")
 
 
-def auto_post():
-    """Dùng cho lịch tự đăng khi hàng chờ trống và đang bật chế độ tự động."""
-    check_limits()          # kiểm tra trước để không tạo bài thừa khi đang chạm giới hạn
-    angle, text, images = make_auto_post()
+def auto_post(aid):
+    """Dùng cho lịch tự đăng khi hàng chờ của tài khoản trống và tài khoản đang bật Tự động đăng."""
+    check_limits(aid)          # kiểm tra trước để không tạo bài thừa khi đang chạm giới hạn
+    angle, text, images = make_auto_post(aid)
     con = db()
     ts = now()
-    cur = con.execute("INSERT INTO posts (text, angle, image, status, created_at, approved_at) "
-                      "VALUES (?,?,?,?,?,?)", (text, angle, "|".join(images), "approved", ts, ts))
+    cur = con.execute("INSERT INTO posts (text, angle, image, status, created_at, approved_at, account_id) "
+                      "VALUES (?,?,?,?,?,?,?)", (text, angle, "|".join(images), "approved", ts, ts, aid))
     con.commit()
     return cur.lastrowid, publish_post(cur.lastrowid)
