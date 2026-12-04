@@ -98,7 +98,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 <body>
 <header>
   <div class="bar">
-    <div class="brand">Threads Studio <small id="acct">Đang kiểm tra tài khoản...</small></div>
+    <div class="brand">Threads Studio <select id="acc-sel" title="Tài khoản đang làm việc" style="font:inherit;font-size:13px;margin-left:8px;max-width:200px"></select></div>
     <nav id="tabs">
       <button data-tab="compose" class="on">Soạn bài</button>
       <button data-tab="queue">Hàng chờ <span class="count" id="c-queue">0</span></button>
@@ -107,6 +107,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <button data-tab="platforms">Kênh</button>
       <button data-tab="posted">Đã đăng <span class="count" id="c-posted">0</span></button>
       <button data-tab="stats">Phân tích</button>
+      <button data-tab="accounts">Tài khoản</button>
     </nav>
   </div>
 </header>
@@ -169,7 +170,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
   <!-- HÀNG CHỜ -->
   <section id="tab-queue" class="hidden">
     <div class="panel">
-      <h2>Giới hạn đăng</h2>
+      <h2>Giới hạn đăng <span class="muted" id="set-scope" style="font-size:13px;font-weight:400"></span></h2>
       <p class="muted" style="margin-top:-6px;font-size:14px">Lịch kiểm tra mỗi 12 phút và đăng 1 bài đã duyệt nếu chưa chạm giới hạn. Giới hạn áp dụng cả cho nút "Đăng ngay". Threads API cho tối đa 250 bài/ngày; đăng càng dày càng dễ bị Threads giảm tiếp cận hoặc tạm khoá tính năng đăng.</p>
       <label class="row" style="gap:10px;margin:0 0 14px;cursor:pointer;font-weight:600">
         <input type="checkbox" id="set-auto" style="width:18px;height:18px">
@@ -261,6 +262,25 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
       <div class="panel"><h2>Lượt xem trung bình theo giờ đăng</h2><div class="bars" id="by-hour"></div></div>
     </div>
   </section>
+  <!-- TÀI KHOẢN -->
+  <section id="tab-accounts" class="hidden">
+    <div class="panel">
+      <h2>Tài khoản Threads</h2>
+      <p class="muted" style="margin-top:-6px;font-size:14px">Mỗi tài khoản cần token riêng (lấy trong app Meta, mục User Token Generator, và tài khoản đó phải đã chấp nhận lời mời tester). Mỗi tài khoản có giới hạn và công tắc Tự động đăng riêng. Lịch đăng xử lý lần lượt từng tài khoản đang bật.</p>
+      <div id="acc-list"></div>
+    </div>
+    <div class="panel">
+      <h2>Thêm tài khoản</h2>
+      <div class="row" style="margin-bottom:8px">
+        <input type="text" id="new-label" placeholder="Tên gợi nhớ, ví dụ: Thành viên A" style="min-width:220px">
+      </div>
+      <textarea id="new-token" placeholder="Dán access token của tài khoản mới vào đây" style="min-height:90px"></textarea>
+      <div class="row" style="margin-top:10px">
+        <button class="btn primary" id="btn-add-acc">Thêm tài khoản</button>
+      </div>
+      <p class="muted" style="font-size:13px;margin-bottom:0">Token được kiểm tra ngay khi thêm. Tool không bao giờ hiện lại token sau khi lưu.</p>
+    </div>
+  </section>
 </main>
 
 <div class="busy hidden" id="busy"><div id="busy-text">Đang xử lý...</div></div>
@@ -332,9 +352,32 @@ document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   try { localStorage.setItem("tab", b.dataset.tab); } catch (e) {}
 });
 
+// ---------- nhiều tài khoản
+let curAcc = (() => { try { return localStorage.getItem("acc") || "all"; } catch (e) { return "all"; } })();
+const accById = id => (S.accounts || []).find(a => a.id === id);
+// Tài khoản nhận bài mới: đang chọn, hoặc tài khoản đang bật đầu tiên nếu chọn "Tất cả"
+function targetAcc() {
+  if (curAcc !== "all" && accById(+curAcc)) return +curAcc;
+  const first = (S.accounts || []).find(a => a.enabled) || (S.accounts || [])[0];
+  return first ? first.id : null;
+}
+const inScope = p => curAcc === "all" || p.account_id === +curAcc;
+function accName(id) { const a = accById(id); return a ? (a.label || "@" + a.username) : "?"; }
+function renderAccSel() {
+  const sel = $("#acc-sel");
+  const opts = [new Option("Tất cả tài khoản", "all")].concat((S.accounts || []).map(a => new Option(
+    (a.label || "@" + a.username) + (a.enabled ? "" : " (đang tắt)"), a.id)));
+  sel.innerHTML = ""; opts.forEach(o => sel.add(o));
+  sel.value = accById(+curAcc) || curAcc === "all" ? curAcc : "all";
+  curAcc = sel.value;
+}
+$("#acc-sel").onchange = e => { curAcc = e.target.value; try { localStorage.setItem("acc", curAcc); } catch (err) {} load(); };
+
 async function load() {
   S = await api("GET", "/api/state");
-  const st = S.settings;
+  renderAccSel();
+  const acc = accById(targetAcc()) || {per_hour: 5, per_day: 120, min_gap: 10, auto_mode: 1};
+  const st = {per_hour: acc.per_hour, per_day: acc.per_day, min_gap: acc.min_gap, auto_mode: acc.auto_mode};
   document.querySelectorAll(".lim-hour").forEach(e => e.textContent = st.per_hour);
   document.querySelectorAll(".lim-day").forEach(e => e.textContent = st.per_day);
   document.querySelectorAll(".lim-gap").forEach(e => e.textContent = st.min_gap);
@@ -342,6 +385,8 @@ async function load() {
     $("#set-hour").value = st.per_hour; $("#set-day").value = st.per_day; $("#set-gap").value = st.min_gap;
   }
   $("#set-auto").checked = !!st.auto_mode;
+  $("#set-scope").textContent = curAcc === "all" ? "Đang cài cho tài khoản nhận bài mới: " + accName(targetAcc())
+    : "Đang cài cho " + accName(+curAcc);
   const have = new Set(S.images.map(i => i.name));
   cur.images = cur.images.filter(x => have.has(x));
   const vids = new Set((S.videos || []).map(v => v.name));
@@ -353,8 +398,8 @@ async function load() {
   const ss = $("#style");
   if (!ss.options.length) S.styles.forEach(s => ss.add(new Option("Công thức: " + s, s)));
   $("#bank-left").textContent = `(còn ${S.bank_left})`;
-  $("#c-queue").textContent = S.posts.filter(p => p.status === "approved").length;
-  $("#c-posted").textContent = S.posts.filter(p => p.status === "posted").length;
+  $("#c-queue").textContent = S.posts.filter(p => p.status === "approved" && inScope(p)).length;
+  $("#c-posted").textContent = S.posts.filter(p => p.status === "posted" && inScope(p)).length;
   renderPick(); renderQueue(); renderImages(); renderTargets(); renderVideoPick(); renderVideos();
   renderPlatforms(); renderPosted(); renderStats(); renderPreview();
 }
@@ -449,7 +494,10 @@ function renderPreview() {
 async function savePost(status) {
   const text = $("#text").value.trim();
   if (!text) return toast("Bài đang trống.", true);
-  const r = await api("POST", "/api/posts", {text, angle: cur.angle, images: cur.images, targets: cur.targets, video: cur.video, status});
+  const aid = targetAcc();
+  if (!aid) throw new Error("Chưa có tài khoản Threads nào. Vào tab Tài khoản để thêm.");
+  const r = await api("POST", "/api/posts", {text, angle: cur.angle, images: cur.images, targets: cur.targets,
+                                              video: cur.video, status, account_id: aid});
   return r.id;
 }
 function resetCompose() { cur.images = []; cur.video = ""; setText("", ""); renderVideoPick(); }
@@ -502,15 +550,71 @@ function card(p, idx) {
        <button class="btn" data-a="publish" data-id="${p.id}">Đăng ngay</button>
        <button class="btn danger" data-a="delete" data-id="${p.id}">Xoá</button>`;
   return `<div class="card"><div class="meta">${idx != null ? `<b>#${idx + 1}</b>` : ""}<span class="badge b-${p.status}">${STATUS[p.status]}</span>
-    <span>${esc(p.angle || "")}</span><span>${p.text.length} ký tự</span><span>${p.images.length ? p.images.length + " ảnh" : "không ảnh"}</span>
+    <span>${esc(accName(p.account_id))}</span><span>${esc(p.angle || "")}</span><span>${p.text.length} ký tự</span><span>${p.images.length ? p.images.length + " ảnh" : "không ảnh"}</span>
     <span>${targets.map(t => PLABEL[t] || t).join(" + ")}</span>${p.video ? "<span>video</span>" : ""}<span>tạo ${fmt(p.created_at)}</span></div>
     ${body}${results ? `<div class="row" style="font-size:12px;margin-top:8px;gap:6px">${results}</div>` : ""}${p.error ? `<div class="err">${esc(p.error)}</div>` : ""}<div class="row" style="margin-top:10px;clear:both">${btns}</div></div>`;
 }
+function renderAccounts() {
+  const list = S.accounts || [];
+  $("#acc-list").innerHTML = list.length ? list.map(a => `<div class="card">
+    <div class="meta"><b>${esc(a.label || "@" + a.username)}</b><span class="muted">@${esc(a.username || "?")}</span>
+      <span class="badge ${a.enabled ? "b-approved" : "b-draft"}">${a.enabled ? "Đang bật" : "Đang tắt"}</span>
+      <span>${a.posted} bài đã đăng</span></div>
+    <div class="row" style="margin:8px 0">
+      <label class="row" style="gap:6px"><input type="checkbox" data-acc-auto="${a.id}" ${a.auto_mode ? "checked" : ""}> Tự động đăng</label>
+      <label>Bài/giờ <input type="number" min="1" value="${a.per_hour}" data-acc-f="per_hour" data-id="${a.id}" style="width:70px"></label>
+      <label>Bài/ngày <input type="number" min="1" max="250" value="${a.per_day}" data-acc-f="per_day" data-id="${a.id}" style="width:80px"></label>
+      <label>Cách nhau (phút) <input type="number" min="0" value="${a.min_gap}" data-acc-f="min_gap" data-id="${a.id}" style="width:70px"></label>
+    </div>
+    <div class="row">
+      <button class="btn" data-acc="save-limits" data-id="${a.id}">Lưu giới hạn</button>
+      <button class="btn" data-acc="toggle" data-id="${a.id}">${a.enabled ? "Tắt tài khoản" : "Bật tài khoản"}</button>
+      <button class="btn" data-acc="rename" data-id="${a.id}">Đổi tên</button>
+      <button class="btn" data-acc="retoken" data-id="${a.id}">Đổi token</button>
+      <button class="btn danger" data-acc="delete" data-id="${a.id}" ${a.posted ? "disabled title='Đã có bài đăng, chỉ có thể tắt'" : ""}>Xoá</button>
+    </div></div>`).join("") : `<div class="empty">Chưa có tài khoản nào.</div>`;
+}
+$("#btn-add-acc").onclick = async () => {
+  try {
+    await api("POST", "/api/accounts", {label: $("#new-label").value, token: $("#new-token").value});
+    $("#new-token").value = ""; $("#new-label").value = "";
+    toast("Đã thêm tài khoản."); await load();
+  } catch (e) { toast(e.message, true); }
+};
+document.addEventListener("change", async e => {
+  const cb = e.target.closest("input[data-acc-auto]"); if (!cb) return;
+  try { await api("PUT", `/api/accounts/${cb.dataset.accAuto}`, {auto_mode: cb.checked ? 1 : 0}); toast("Đã lưu."); load(); }
+  catch (err) { toast(err.message, true); load(); }
+});
+document.addEventListener("click", async e => {
+  const b = e.target.closest("button[data-acc]"); if (!b) return;
+  const id = +b.dataset.id, a = b.dataset.acc, acc = accById(id);
+  try {
+    if (a === "save-limits") {
+      const v = {}; document.querySelectorAll(`input[data-id="${id}"][data-acc-f]`).forEach(i => v[i.dataset.accF] = +i.value);
+      await api("PUT", `/api/accounts/${id}`, v); toast("Đã lưu giới hạn."); load();
+    } else if (a === "toggle") {
+      await api("PUT", `/api/accounts/${id}`, {enabled: !acc.enabled}); load();
+    } else if (a === "rename") {
+      const name = prompt("Tên gợi nhớ mới:", acc.label || acc.username);
+      if (name !== null) { await api("PUT", `/api/accounts/${id}`, {label: name}); load(); }
+    } else if (a === "retoken") {
+      const t = prompt(`Dán token mới của @${acc.username}:`);
+      if (t) { await api("PUT", `/api/accounts/${id}`, {token: t}); toast("Đã đổi token."); load(); }
+    } else if (a === "delete") {
+      if (confirm(`Xoá tài khoản @${acc.username} khỏi tool? Các bài nháp và đã duyệt của tài khoản này sẽ bị xoá.`)) {
+        await api("DELETE", `/api/accounts/${id}`); toast("Đã xoá tài khoản."); load();
+      }
+    }
+  } catch (err) { toast(err.message, true); }
+});
+
 function renderQueue() {
-  const appr = S.posts.filter(p => p.status === "approved").sort((a, b) => (a.approved_at || "").localeCompare(b.approved_at || "") || a.id - b.id);
-  const drafts = S.posts.filter(p => p.status === "draft" || p.status === "failed");
+  renderAccounts();
+  const appr = S.posts.filter(p => p.status === "approved" && inScope(p)).sort((a, b) => (a.approved_at || "").localeCompare(b.approved_at || "") || a.id - b.id);
+  const drafts = S.posts.filter(p => (p.status === "draft" || p.status === "failed") && inScope(p));
   $("#q-approved").innerHTML = appr.length ? appr.map((p, i) => card(p, i)).join("")
-    : `<div class="empty">${S.settings.auto_mode ? "Hàng chờ trống. Đang bật Tự động đăng nên lịch sẽ tự tạo bài và đăng." : "Chưa có bài nào được duyệt. Đang tắt Tự động đăng nên lịch sẽ không đăng gì cho tới khi có bài duyệt."}</div>`;
+    : `<div class="empty">${(accById(targetAcc()) || {}).auto_mode ? "Hàng chờ trống. Đang bật Tự động đăng nên lịch sẽ tự tạo bài và đăng." : "Chưa có bài nào được duyệt. Đang tắt Tự động đăng nên lịch sẽ không đăng gì cho tới khi có bài duyệt."}</div>`;
   $("#q-draft").innerHTML = drafts.length ? drafts.map(p => card(p)).join("") : `<div class="empty">Không có nháp.</div>`;
   const ep = editing && $(`#epick-${editing}`);
   if (ep) { const draw = () => { ep.innerHTML = pickerHTML(editImages); bindPicker(ep, editImages, draw); }; draw(); }
@@ -521,13 +625,13 @@ function renderQueue() {
 }
 $("#set-auto").onchange = async e => {
   try {
-    await api("PUT", "/api/settings", {auto_mode: e.target.checked ? 1 : 0});
+    await api("PUT", "/api/settings", {account_id: targetAcc(), auto_mode: e.target.checked ? 1 : 0});
     toast(e.target.checked ? "Đã bật Tự động đăng." : "Đã tắt Tự động đăng. Lịch chỉ đăng bài đã duyệt."); load();
   } catch (err) { toast(err.message, true); }
 };
 $("#btn-settings").onclick = async () => {
   try {
-    await api("PUT", "/api/settings", {per_hour: +$("#set-hour").value, per_day: +$("#set-day").value, min_gap: +$("#set-gap").value, auto_mode: $("#set-auto").checked ? 1 : 0});
+    await api("PUT", "/api/settings", {account_id: targetAcc(), per_hour: +$("#set-hour").value, per_day: +$("#set-day").value, min_gap: +$("#set-gap").value, auto_mode: $("#set-auto").checked ? 1 : 0});
     toast("Đã lưu giới hạn đăng."); $("#btn-settings").blur(); load();
   } catch (e) { toast(e.message, true); }
 };
@@ -620,7 +724,7 @@ function renderPlatforms() {
 }
 
 // ---------- đã đăng
-function posted() { return S.posts.filter(p => p.status === "posted").sort((a, b) => (b.posted_at || "").localeCompare(a.posted_at || "")); }
+function posted() { return S.posts.filter(p => p.status === "posted" && inScope(p)).sort((a, b) => (b.posted_at || "").localeCompare(a.posted_at || "")); }
 function renderPosted() {
   const rows = posted();
   const last = rows.map(p => p.metrics_at).filter(Boolean).sort().pop();
@@ -639,7 +743,7 @@ function renderPosted() {
 }
 $("#btn-metrics").onclick = async () => {
   busy("Đang lấy số liệu từ Threads...");
-  try { const r = await api("POST", "/api/metrics"); toast(`Đã cập nhật ${r.updated} bài.`); } catch (e) { toast(e.message, true); }
+  try { const r = await api("POST", "/api/metrics", {account_id: curAcc === "all" ? "all" : +curAcc}); toast(`Đã cập nhật ${r.updated} bài.`); } catch (e) { toast(e.message, true); }
   finally { busy(""); load(); }
 };
 
@@ -652,9 +756,10 @@ function bars(el, data, unit) {
 function renderStats() {
   const rows = posted(), withM = rows.filter(p => p.views != null);
   const sum = k => withM.reduce((s, p) => s + (p[k] || 0), 0);
+  const drafts = S.posts.filter(p => p.status === "approved" && inScope(p)).length;
   const views = sum("views"), inter = sum("likes") + sum("replies") + sum("reposts") + sum("quotes");
   const kpi = [["Bài đã đăng", rows.length], ["Tổng lượt xem", views], ["Tổng tim", sum("likes")], ["Tổng bình luận", sum("replies")],
-    ["Tỉ lệ tương tác", views ? (inter / views * 100).toFixed(1) + "%" : "–"], ["Bài chờ đăng", S.posts.filter(p => p.status === "approved").length]];
+    ["Tỉ lệ tương tác", views ? (inter / views * 100).toFixed(1) + "%" : "–"], ["Bài chờ đăng", drafts]];
   $("#kpis").innerHTML = kpi.map(([k, v]) => `<div class="kpi"><b>${typeof v === "number" ? v.toLocaleString("vi-VN") : v}</b><span>${k}</span></div>`).join("");
   $("#stats-note").textContent = withM.length < rows.length ? `Có ${rows.length - withM.length} bài chưa có số liệu. Vào tab "Đã đăng" bấm cập nhật số liệu.` : "";
   const top = [...withM].sort((a, b) => (b.replies || 0) - (a.replies || 0)).slice(0, 5);
@@ -668,7 +773,6 @@ function renderStats() {
 }
 
 // ---------- khởi động
-api("GET", "/api/account").then(a => $("#acct").textContent = "@" + a.username).catch(e => { $("#acct").textContent = "Chưa kết nối Threads"; $("#acct").title = e.message; });
 try { const t = localStorage.getItem("tab"); if (t) document.querySelector(`#tabs button[data-tab="${t}"]`)?.click(); } catch (e) {}
 load().catch(e => toast(e.message, true));
 </script>
