@@ -560,12 +560,60 @@ def upload_imgbb(data: bytes, key: str, name: str) -> str:
     raise PostError(f"Không tải được ảnh {name} lên ImgBB: {last}")
 
 
+UPLOAD_REUSE_HOURS = 22      # link ImgBB tự xoá sau 24 giờ -> dùng lại trong 22 giờ cho an toàn
+IMGBB_PAUSE_HOURS = 2        # ImgBB báo vượt giới hạn thì ngừng tải ảnh 2 giờ, tránh bị khoá lâu hơn
+
+
+def _setting(key, value=None):
+    con = db()
+    if value is None:
+        r = con.execute("SELECT value FROM settings WHERE key=?", (key,)).fetchone()
+        return r["value"] if r else None
+    con.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?,?)", (key, value))
+    con.commit()
+
+
+def _cached_upload(path):
+    """Link đã tải lên gần đây của đúng ảnh này (cùng tên, cùng thời điểm sửa file), còn hạn dùng lại."""
+    con = db()
+    con.execute("""CREATE TABLE IF NOT EXISTS upload_cache (
+        name TEXT PRIMARY KEY, mtime REAL, url TEXT, uploaded_at TEXT)""")
+    r = con.execute("SELECT mtime, url, uploaded_at FROM upload_cache WHERE name=?", (path.name,)).fetchone()
+    if not r or abs((r["mtime"] or 0) - path.stat().st_mtime) > 1:
+        return None
+    if dt.datetime.now() - dt.datetime.fromisoformat(r["uploaded_at"]) > dt.timedelta(hours=UPLOAD_REUSE_HOURS):
+        return None
+    return r["url"]
+
+
+def _save_upload(path, url):
+    con = db()
+    con.execute("INSERT OR REPLACE INTO upload_cache (name, mtime, url, uploaded_at) VALUES (?,?,?,?)",
+                (path.name, path.stat().st_mtime, url, now()))
+    con.commit()
+
+
 def upload_temp(path: pathlib.Path) -> str:
     """Đưa ảnh lên chỗ trung gian để Threads có link công khai mà tải về.
-    Có key ImgBB (imgbb_key.txt) thì dùng ImgBB; chưa có thì dùng Litterbox."""
+    Có key ImgBB (imgbb_key.txt) thì dùng ImgBB; chưa có thì dùng Litterbox.
+    Mỗi ảnh chỉ tải lên một lần rồi dùng lại link trong 22 giờ, để không bị ImgBB chặn vì tải quá nhiều."""
+    cached = _cached_upload(path)
+    if cached:
+        return cached
     key = read_imgbb_key()
     if key:
-        return upload_imgbb(prepare_image(path), key, path.stem[:60])
+        until = _setting("imgbb_paused_until")
+        if until and dt.datetime.now() < dt.datetime.fromisoformat(until):
+            raise PostError(f"ImgBB đang tạm chặn vì tải quá nhiều, tool ngừng tải ảnh tới {until[11:16]}")
+        try:
+            url = upload_imgbb(prepare_image(path), key, path.stem[:60])
+        except PostError as e:
+            if "rate limit" in str(e).lower():
+                until = (dt.datetime.now() + dt.timedelta(hours=IMGBB_PAUSE_HOURS)).isoformat(timespec="seconds")
+                _setting("imgbb_paused_until", until)
+            raise
+        _save_upload(path, url)
+        return url
     data = prepare_image(path)
     boundary = uuid.uuid4().hex
     parts = []
@@ -583,6 +631,7 @@ def upload_temp(path: pathlib.Path) -> str:
             with urllib.request.urlopen(req, timeout=90) as r:
                 url = r.read().decode("utf-8", "replace").strip()
             if url.startswith("https://"):
+                _save_upload(path, url)
                 return url
             last = url[:200]
         except (urllib.error.URLError, TimeoutError) as e:
