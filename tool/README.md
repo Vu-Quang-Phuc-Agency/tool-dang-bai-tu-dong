@@ -35,18 +35,24 @@ Giữ cửa sổ đen mở trong lúc dùng; đóng nó là tắt tool. Lịch t
 
 ## Lịch tự đăng
 
-- Task Scheduler, tên lịch **Threads - Dang bai tuyen creator**, chạy **mỗi 12 phút, suốt 24 giờ**.
+- Task Scheduler, tên lịch **Threads - Dang bai tuyen creator**, kiểm tra **mỗi 12 phút**.
+- Mỗi tài khoản chỉ được đăng **trong giờ vàng** của nó (mặc định 11:00–14:00 và 19:30–01:00) và khi **không tạm nghỉ**. Nút "Đăng ngay" thì đăng được bất cứ lúc nào.
 - Mỗi lượt đăng 1 bài lên **tất cả kênh đã chọn** của bài đó, nếu chưa chạm giới hạn:
   1. Còn bài đã duyệt thì đăng bài duyệt sớm nhất.
-  2. Hàng chờ trống mà đang bật **Tự động đăng** (công tắc ở tab Hàng chờ, mặc định bật) thì tool tự tạo bài và đăng luôn, không cần duyệt. Cứ 3 bài thì có 1 bài tuyển dài (ưu tiên lấy từ kho bài viết sẵn) và 2 bài khoe ngắn, thỉnh thoảng có bài tổng kết tuần. Mỗi bài kèm 1–2 ảnh ngẫu nhiên, không trùng nội dung bài cũ.
+  2. Hàng chờ trống mà đang bật **Tự động đăng** thì tool tự tạo bài và đăng luôn. Có 7 công thức (Khoe ngắn, Tổng kết tuần, Quan điểm tranh cãi, Sai lầm cho đến khi, Hỏi ý kiến, Chuỗi hướng dẫn, Bài tuyển dài). Công thức được chọn theo trọng số **học từ số liệu thật** của tài khoản đó (14 ngày gần nhất). Mỗi bài kèm 1–2 ảnh ngẫu nhiên, bài khoe kết quả tự làm mờ ảnh, không trùng nội dung bài cũ.
   3. Tắt Tự động đăng thì lịch chỉ đăng bài đã duyệt.
+- Mỗi bài tự gắn **1 thẻ chủ đề** (mặc định "CapCut") và tự đăng **bình luận đầu** (link nhóm Zalo) nếu tài khoản có cài. Chuỗi bài được đăng thành các trả lời nối tiếp, bình luận link nằm ở cuối chuỗi. Bình luận và chuỗi cần quyền `threads_manage_replies` cùng token mới; thiếu quyền thì bài chính vẫn lên, log ghi cảnh báo.
+- Cứ khoảng 3 giờ, lịch tự cập nhật số liệu các bài 3 ngày gần nhất.
+- Cài giờ vàng, thẻ chủ đề, bình luận đầu, ngày tạm nghỉ, tự làm mờ ảnh ở tab **Tài khoản**, rồi bấm **Lưu cài đặt**.
 - Bài tự tạo chỉ đăng Threads (không có video). Muốn đăng Facebook/YouTube/TikTok thì soạn hoặc sửa bài và tick kênh tương ứng.
 - **Đăng ảnh:** Threads chỉ nhận ảnh qua link trên mạng, nên lúc đăng tool đưa một bản tạm của ảnh lên chỗ trung gian (ảnh gốc vẫn nằm trên máy):
   - Có key trong `imgbb_key.txt` thì dùng **ImgBB**, bản tạm tự xoá sau 1 ngày. Nên dùng cách này.
   - Chưa có key thì thử Litterbox, nhưng dịch vụ này hay chặn.
   - Không tải được ảnh thì bài vẫn được đăng dạng chữ, và log ghi lại ảnh bị bỏ. Facebook cũng dùng cách này để lấy ảnh.
 - Kết quả ghi vào `run_log.txt` trong thư mục dữ liệu. Khi hàng chờ còn dưới 5 bài, log có dòng cảnh báo.
-- Giới hạn mặc định, áp dụng cho cả đăng tay lẫn tự đăng, **chỉnh được ở tab Hàng chờ**: 5 bài/giờ, 120 bài/ngày, 2 bài cách nhau ít nhất 10 phút. Threads API cho tối đa 250 bài/ngày.
+- Giới hạn áp dụng cho cả đăng tay lẫn tự đăng, **chỉnh được ở tab Tài khoản**. Hiện đặt 1 bài/giờ, 6 bài/ngày, cách nhau 75 phút, vì số liệu cho thấy đăng dày làm giảm lượt xem của từng bài (xem `04_Kien_thuc_Threads_viral.md`). Threads API cho tối đa 250 bài/ngày.
+- **Soạn chuỗi bài:** trong khung soạn, ngăn các phần bằng một dòng `---`. **Làm mờ ảnh:** tick ô "Làm mờ ảnh" dưới phần chọn ảnh.
+- **Quy tắc viết tool tự kiểm tra:** không viết tắt (cmt, lun, ko...), không câu kiểu "bình luận MẪU", không emoji, không con số thu nhập khi bài không có ảnh làm bằng chứng.
 
 ## Cần chuẩn bị
 

@@ -1,5 +1,13 @@
 # CÔNG THỨC CAPTION THREADS – TUYỂN CREATOR LÀM MẪU CAPCUT
 
+> **Cập nhật 07/12/2026 (áp dụng cho mọi công thức bên dưới).** Chi tiết và số liệu nằm ở `04_Kien_thuc_Threads_viral.md`.
+> - **Không dùng câu "bình luận MẪU" / "cmt MẪU" nữa.** Đây là câu kêu gọi lộ liễu, dễ bị Threads bóp. Hãy kết bài bằng một câu hỏi tự nhiên, ví dụ "Mấy bà đã từng thử làm mẫu chưa?", "Mấy bà đồng ý hay phản đối?".
+> - **Không viết tắt:** "bình luận" chứ không phải "cmt", "luôn" chứ không phải "lun", "không" chứ không phải "ko". Tool tự chặn.
+> - **Link nhóm Zalo để ở bình luận đầu tiên**, không để trong bài. Tool tự đăng.
+> - **1 thẻ chủ đề "CapCut"** mỗi bài. Tool tự gắn.
+> - **Thêm 4 công thức mới:** Quan điểm tranh cãi, Sai lầm cho đến khi, Hỏi ý kiến, Chuỗi hướng dẫn.
+> - **Lịch đăng:** tối đa 6 bài/ngày mỗi tài khoản, trong khung 11:00–14:00 và 19:30–01:00.
+
 Có 2 công thức, đăng xen kẽ nhau: **2 bài B (khoe ngắn) thì 1 bài A (tuyển dài)**.
 - **A. Bài tuyển dài**: giải thích và chốt người. Xem ngay bên dưới.
 - **B. Khoe ngắn**: gây tò mò, kéo người vào hồ sơ. Xem cuối file, học từ @minhminh_0196, phân tích đầy đủ ở `03_Phan_tich_minhminh_0196.md`.

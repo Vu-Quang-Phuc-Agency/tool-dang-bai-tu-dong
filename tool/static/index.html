@@ -48,6 +48,13 @@ textarea{width:100%;min-height:230px;resize:vertical;line-height:1.55}
 .pv-imgs{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:6px;margin-top:10px}
 .pv-imgs.one{grid-template-columns:1fr}
 .pv-imgs img{width:100%;aspect-ratio:1;object-fit:cover;border-radius:10px;display:block}
+.pv-imgs.blur img{filter:blur(14px)}
+.pv-part{border-left:2px solid var(--line);margin:12px 0 0 10px;padding-left:12px}
+.pv-part small{display:block;color:var(--muted);font-size:12px;margin-bottom:2px}
+.acc-extra{display:grid;grid-template-columns:repeat(auto-fit,minmax(220px,1fr));gap:10px;margin:8px 0}
+.acc-extra label{display:flex;flex-direction:column;gap:4px;font-size:13px;color:var(--muted)}
+.acc-extra input,.acc-extra textarea{font:inherit;color:var(--ink);background:var(--panel);border:1px solid var(--line);border-radius:8px;padding:7px 9px}
+.acc-extra textarea{min-height:60px}
 .pv-imgs.one img{aspect-ratio:auto;max-height:420px;object-fit:contain;background:var(--panel)}
 .pick{display:grid;grid-template-columns:repeat(auto-fill,minmax(78px,1fr));gap:8px;max-height:230px;overflow:auto}
 .pick > div{position:relative;border:2px solid transparent;border-radius:8px;cursor:pointer;overflow:hidden;aspect-ratio:1;background:var(--bg);display:flex;align-items:center;justify-content:center;font-size:12px;color:var(--muted);text-align:center}
@@ -124,8 +131,9 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
           <button class="btn" id="btn-gen">Ghép caption mới</button>
           <button class="btn" id="btn-bank">Lấy bài viết sẵn <span class="muted" id="bank-left"></span></button>
         </div>
-        <div class="okline hidden" id="style-hint" style="margin:0 0 10px">Bài khoe ngắn: nhớ gắn <b>ảnh chụp Trung tâm phần thưởng thật</b> của bạn. Muốn ghi số tiền thật thì tự gõ vào, tool chỉ cho phép ghi số tiền khi bài có ảnh. Không dán link vào bài, để link ở tiểu sử.</div>
-        <textarea id="text" placeholder="Bấm 'Ghép caption mới' hoặc tự viết vào đây..."></textarea>
+        <div class="okline hidden" id="style-hint" style="margin:0 0 10px">Bài khoe ngắn: nhớ gắn <b>ảnh chụp Trung tâm phần thưởng thật</b> của bạn. Muốn ghi số tiền thật thì tự gõ vào, tool chỉ cho phép ghi số tiền khi bài có ảnh. Không dán link vào bài: link nhóm được tự đăng ở bình luận đầu.</div>
+        <textarea id="text" placeholder="Bấm 'Ghép caption mới' hoặc tự viết vào đây...&#10;&#10;Muốn đăng chuỗi bài: viết bài chính, xuống dòng gõ ---, rồi viết phần tiếp theo."></textarea>
+        <p class="muted" style="font-size:12px;margin:4px 0 0">Chuỗi bài: ngăn các phần bằng một dòng <code>---</code>. Phần đầu là bài chính, các phần sau được đăng thành trả lời nối tiếp. Link nhóm Zalo tự đăng ở bình luận đầu (cài trong tab Tài khoản).</p>
         <div class="row" style="justify-content:space-between;margin-top:6px">
           <span class="muted counter" id="counter">0/500 ký tự</span>
           <span class="muted counter" id="angle-label"></span>
@@ -139,6 +147,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
           </div>
         </div>
         <p class="muted" style="font-size:13px;margin:4px 0 8px">Bấm vào ảnh để chọn hoặc bỏ. Chọn 2 ảnh trở lên sẽ đăng dạng album (tối đa 10 ảnh).</p>
+        <label class="row" style="gap:8px;margin:0 0 8px;font-size:14px;cursor:pointer"><input type="checkbox" id="spoiler"> Làm mờ ảnh (người xem bấm vào mới thấy rõ, gây tò mò)</label>
         <div class="pick" id="pick"></div>
         <input type="file" id="file2" accept="image/*" multiple hidden>
         <div class="row" style="justify-content:space-between;margin-top:18px">
@@ -428,23 +437,33 @@ let checkTimer;
 $("#text").addEventListener("input", () => { renderPreview(); clearTimeout(checkTimer); checkTimer = setTimeout(runCheck, 300); });
 async function runCheck() {
   const text = $("#text").value;
-  $("#counter").textContent = `${text.length}/500 ký tự`;
+  { const ch = splitParts(text); $("#counter").textContent = `${(ch[0] || "").length}/500 ký tự` + (ch.length > 1 ? ` · chuỗi ${ch.length - 1} phần` : ""); }
   if (!text.trim()) { $("#issues").innerHTML = ""; return; }
   const {problems} = await api("POST", "/api/check", {text, images: cur.images, targets: cur.targets, video: cur.video});
   $("#issues").innerHTML = problems.length ? problems.map(p => `<li>${esc(p)}</li>`).join("")
     : `<div class="okline">Bài đạt yêu cầu, sẵn sàng duyệt.</div>`;
 }
-function setText(t, angle, images) {
-  $("#text").value = t; cur.angle = angle || ""; $("#angle-label").textContent = angle ? "Góc: " + angle : "";
+const SEP = "\n---\n";
+// Ghép bài chính và các phần chuỗi bài vào một ô soạn, ngăn bằng dòng ---
+const joinParts = (text, parts) => [text].concat(parts || []).join(SEP);
+const splitParts = t => t.split(/\n\s*---\s*\n/).map(x => x.trim()).filter(Boolean);
+function setText(t, angle, images, parts) {
+  $("#text").value = joinParts(t, parts); cur.angle = angle || ""; $("#angle-label").textContent = angle ? "Góc: " + angle : "";
   if (images) cur.images = images;
+  // Bài khoe kết quả: mặc định làm mờ ảnh để gây tò mò
+  $("#spoiler").checked = /Khoe ngắn|Tổng kết tuần/.test(angle || "") && !!(images && images.length);
   renderPick(); renderPreview(); runCheck();
 }
+$("#spoiler").onchange = () => renderPreview();
 const isLong = () => $("#style").value === "Bài tuyển dài";
-$("#style").onchange = () => { $("#angle").disabled = !isLong(); $("#style-hint").classList.toggle("hidden", isLong()); };
+$("#style").onchange = () => {
+  $("#angle").disabled = !isLong();
+  $("#style-hint").classList.toggle("hidden", !/Khoe ngắn|Tổng kết tuần/.test($("#style").value));
+};
 $("#btn-gen").onclick = async () => {
   try {
     const r = await api("POST", "/api/generate", {angle: $("#angle").value, style: $("#style").value});
-    setText(r.text, r.angle, r.images);
+    setText(r.text, r.angle, r.images, r.parts);
   } catch (e) { toast(e.message, true); }
 };
 $("#btn-bank").onclick = async () => { try { const r = await api("POST", "/api/bank"); setText(r.text, r.angle, r.images); } catch (e) { toast(e.message, true); } };
@@ -481,15 +500,20 @@ function renderPick() {
   $("#pick-count").textContent = cur.images.length ? `(${cur.images.length} ảnh${cur.images.length > 1 ? ", đăng dạng album" : ""})` : "(không ảnh)";
   bindPicker($("#pick"), cur.images, () => { renderPick(); renderPreview(); runCheck(); });
 }
-function previewImgs(list) {
+function previewImgs(list, blur) {
   if (!list.length) return "";
-  return `<div class="pv-imgs ${list.length === 1 ? "one" : ""}">${list.map(x => `<img src="${imgSrc(x)}" alt="">`).join("")}</div>`;
+  return `<div class="pv-imgs ${list.length === 1 ? "one" : ""} ${blur ? "blur" : ""}">${list.map(x => `<img src="${imgSrc(x)}" alt="">`).join("")}</div>`;
 }
 function renderPreview() {
-  const t = $("#text").value;
-  $("#counter").textContent = `${t.length}/500 ký tự`;
+  const chunks = splitParts($("#text").value);
+  const main = chunks[0] || "", parts = chunks.slice(1);
+  $("#counter").textContent = `${main.length}/500 ký tự` + (parts.length ? ` · chuỗi ${parts.length} phần` : "");
   const vid = cur.video ? `<div class="muted" style="margin-top:8px;font-size:13px">Video: ${esc(cur.video)}</div>` : "";
-  $("#preview").innerHTML = (t ? esc(t) : `<span class="muted">Nội dung bài sẽ hiện ở đây.</span>`) + previewImgs(cur.images) + vid;
+  const acc = accById(targetAcc()) || {};
+  const tail = parts.map((p, i) => `<div class="pv-part"><small>Phần ${i + 2} (trả lời nối tiếp)</small>${esc(p)}</div>`).join("")
+    + (acc.first_comment ? `<div class="pv-part"><small>Bình luận đầu (tự đăng)</small>${esc(acc.first_comment)}</div>` : "");
+  $("#preview").innerHTML = (main ? esc(main) : `<span class="muted">Nội dung bài sẽ hiện ở đây.</span>`)
+    + previewImgs(cur.images, $("#spoiler").checked) + vid + tail;
 }
 async function savePost(status) {
   const text = $("#text").value.trim();
@@ -497,10 +521,10 @@ async function savePost(status) {
   const aid = targetAcc();
   if (!aid) throw new Error("Chưa có tài khoản Threads nào. Vào tab Tài khoản để thêm.");
   const r = await api("POST", "/api/posts", {text, angle: cur.angle, images: cur.images, targets: cur.targets,
-                                              video: cur.video, status, account_id: aid});
+                                              video: cur.video, status, account_id: aid, spoiler: $("#spoiler").checked});
   return r.id;
 }
-function resetCompose() { cur.images = []; cur.video = ""; setText("", ""); renderVideoPick(); }
+function resetCompose() { cur.images = []; cur.video = ""; setText("", ""); $("#spoiler").checked = false; renderVideoPick(); }
 $("#btn-draft").onclick = async () => { try { if (await savePost("draft")) { toast("Đã lưu nháp."); resetCompose(); load(); } } catch (e) { toast(e.message, true); } };
 $("#btn-approve").onclick = async () => { try { if (await savePost("approved")) { toast("Đã duyệt, bài nằm trong hàng chờ."); resetCompose(); load(); } } catch (e) { toast(e.message, true); } };
 $("#btn-now").onclick = async () => {
@@ -532,7 +556,8 @@ function card(p, idx) {
   const videoLine = p.video ? `<div class="muted" style="font-size:13px;margin-top:6px">Video: ${esc(p.video)}</div>` : "";
   const results = (p.results || []).map(r => `<span class="badge ${r.status === "posted" ? "b-approved" : "b-failed"}" title="${esc(r.error || "")}">${PLABEL[r.platform] || r.platform}: ${r.status === "posted" ? "đã đăng" : "lỗi"}</span>${r.permalink ? ` <a href="${esc(r.permalink)}" target="_blank" rel="noopener">mở</a>` : ""}`).join(" ");
   const body = isEdit
-    ? `<textarea id="edit-${p.id}" style="min-height:200px">${esc(p.text)}</textarea>
+    ? `<textarea id="edit-${p.id}" style="min-height:200px">${esc(joinParts(p.text, p.parts))}</textarea>
+       <label class="row" style="gap:8px;margin-top:8px;font-size:13px"><input type="checkbox" id="espoiler-${p.id}" ${p.spoiler ? "checked" : ""}> Làm mờ ảnh</label>
        <div class="row" style="justify-content:space-between;margin:10px 0 6px"><span class="muted counter">Kênh đăng (bấm để chọn/bỏ):</span></div>
        <div class="row" id="etargets-${p.id}" style="gap:8px"></div>
        <div class="row" style="margin-top:10px">
@@ -542,7 +567,7 @@ function card(p, idx) {
        <div class="row" style="justify-content:space-between;margin:10px 0 6px"><span class="muted counter">Ảnh (bấm để chọn/bỏ):</span>
        <button class="btn" data-a="editrand" data-id="${p.id}">Random 1–2 ảnh</button></div>
        <div class="pick" id="epick-${p.id}"></div>`
-    : `<div class="text">${esc(p.text)}</div>${thumbs}${videoLine}`;
+    : `<div class="text">${esc(p.text)}</div>${(p.parts || []).map((x, i) => `<div class="pv-part"><small>Phần ${i + 2}</small>${esc(x)}</div>`).join("")}${thumbs}${p.spoiler && p.images.length ? `<div class="muted" style="font-size:12px">Ảnh được làm mờ</div>` : ""}${videoLine}`;
   const btns = isEdit
     ? `<button class="btn primary" data-a="save" data-id="${p.id}">Lưu</button><button class="btn" data-a="cancel">Huỷ</button>`
     : `<button class="btn" data-a="edit" data-id="${p.id}">Sửa</button>
@@ -566,8 +591,16 @@ function renderAccounts() {
       <label>Bài/ngày <input type="number" min="1" max="250" value="${a.per_day}" data-acc-f="per_day" data-id="${a.id}" style="width:80px"></label>
       <label>Cách nhau (phút) <input type="number" min="0" value="${a.min_gap}" data-acc-f="min_gap" data-id="${a.id}" style="width:70px"></label>
     </div>
+    <div class="acc-extra">
+      <label>Giờ đăng (giờ vàng)<input type="text" value="${esc(a.post_windows || "")}" data-acc-t="post_windows" data-id="${a.id}" placeholder="11:00-14:00,19:30-01:00"></label>
+      <label>Thẻ chủ đề (1 thẻ)<input type="text" value="${esc(a.topic_tag || "")}" data-acc-t="topic_tag" data-id="${a.id}" placeholder="CapCut"></label>
+      <label>Tạm nghỉ đến hết ngày<input type="date" value="${esc(a.paused_until || "")}" data-acc-t="paused_until" data-id="${a.id}"></label>
+      <label style="grid-column:1/-1">Bình luận đầu (tự đăng dưới mỗi bài, để link nhóm Zalo ở đây)<textarea data-acc-t="first_comment" data-id="${a.id}" placeholder="Nhóm hướng dẫn làm mẫu miễn phí: https://zalo.me/g/...">${esc(a.first_comment || "")}</textarea></label>
+      <label class="row" style="flex-direction:row;gap:8px;align-items:center"><input type="checkbox" data-acc-blur="${a.id}" ${a.blur_auto ? "checked" : ""}> Tự làm mờ ảnh ở bài khoe kết quả</label>
+    </div>
+    ${a.paused_until && a.paused_until >= new Date().toISOString().slice(0, 10) ? `<div class="err" style="margin-bottom:8px">Đang tạm nghỉ tới hết ngày ${esc(a.paused_until)}, lịch sẽ không đăng tài khoản này.</div>` : ""}
     <div class="row">
-      <button class="btn" data-acc="save-limits" data-id="${a.id}">Lưu giới hạn</button>
+      <button class="btn" data-acc="save-limits" data-id="${a.id}">Lưu cài đặt</button>
       <button class="btn" data-acc="toggle" data-id="${a.id}">${a.enabled ? "Tắt tài khoản" : "Bật tài khoản"}</button>
       <button class="btn" data-acc="rename" data-id="${a.id}">Đổi tên</button>
       <button class="btn" data-acc="retoken" data-id="${a.id}">Đổi token</button>
@@ -592,7 +625,9 @@ document.addEventListener("click", async e => {
   try {
     if (a === "save-limits") {
       const v = {}; document.querySelectorAll(`input[data-id="${id}"][data-acc-f]`).forEach(i => v[i.dataset.accF] = +i.value);
-      await api("PUT", `/api/accounts/${id}`, v); toast("Đã lưu giới hạn."); load();
+      document.querySelectorAll(`[data-id="${id}"][data-acc-t]`).forEach(i => v[i.dataset.accT] = i.value);
+      const blur = document.querySelector(`input[data-acc-blur="${id}"]`); if (blur) v.blur_auto = blur.checked ? 1 : 0;
+      await api("PUT", `/api/accounts/${id}`, v); toast("Đã lưu cài đặt."); load();
     } else if (a === "toggle") {
       await api("PUT", `/api/accounts/${id}`, {enabled: !acc.enabled}); load();
     } else if (a === "rename") {
@@ -648,7 +683,7 @@ document.addEventListener("click", async e => {
       const r = await api("POST", "/api/random-images"); editImages.splice(0, editImages.length, ...r.images);
       const ep = $(`#epick-${id}`), draw = () => { ep.innerHTML = pickerHTML(editImages); bindPicker(ep, editImages, draw); }; draw();
     }
-    else if (a === "save") { await api("PUT", `/api/posts/${id}`, {text: $(`#edit-${id}`).value, images: editImages, targets: editTargets, video: editVideo}); editing = null; toast("Đã lưu."); load(); }
+    else if (a === "save") { await api("PUT", `/api/posts/${id}`, {text: $(`#edit-${id}`).value, images: editImages, targets: editTargets, video: editVideo, spoiler: $(`#espoiler-${id}`).checked}); editing = null; toast("Đã lưu."); load(); }
     else if (a === "approve") { await api("PUT", `/api/posts/${id}`, {status: "approved"}); toast("Đã duyệt."); load(); }
     else if (a === "unapprove") { await api("PUT", `/api/posts/${id}`, {status: "draft"}); load(); }
     else if (a === "delete") { if (confirm("Xoá bài này?")) { await api("DELETE", `/api/posts/${id}`); load(); } }

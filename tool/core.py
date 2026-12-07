@@ -41,6 +41,30 @@ EMOJI_RE = re.compile("[\U0001F000-\U0001FAFF☀-➿⬀-⯿️‍]")
 MONEY_RE = re.compile(r"\d[\d.,]*\s*(k|tr|triệu|trieu|đ|vnđ|vnd|usd|đô)\b|\d[\d.,]*\s*\$|\$\s*\d",
                       re.IGNORECASE)
 
+# Mẹo viral: hạn chế viết tắt để người đọc có thiện cảm -> tự đổi sang chữ đầy đủ
+ABBREVIATIONS = {"cmt": "bình luận", "lun": "luôn", "ko": "không", "hok": "không", "dc": "được", "đc": "được",
+                 "mn": "mọi người", "mng": "mọi người", "ib": "nhắn tin", "vs": "với", "bt": "bình thường"}
+ABBREV_RE = re.compile(r"(?<![\w])(" + "|".join(map(re.escape, ABBREVIATIONS)) + r")(?![\w])", re.IGNORECASE)
+# Câu kêu gọi tương tác lộ liễu (engagement bait) mà Threads có thể bóp: "bình luận MẪU", "thả tim để..."
+BAIT_RE = re.compile(r"(bình luận|comment|cmt)[^\n]{0,12}[\"“”]\s*MẪU|[\"“]MẪU[\"”]|thả tim (để|nếu)|like (để|nếu)",
+                     re.IGNORECASE)
+# Câu hỏi tự nhiên thay cho "bình luận MẪU"
+QUESTION_CTAS = [
+    "Mấy bà đã từng thử làm mẫu CapCut chưa?",
+    "Mấy bà nghĩ sao về chuyện làm mẫu để có thêm thu nhập?",
+    "Có ai ở đây cũng đang tự mò làm mẫu giống tui không?",
+    "Nếu được chỉ từ đầu, mấy bà có muốn thử không?",
+    "Mấy bà đang kẹt ở bước nào khi làm mẫu?",
+    "Ai từng như vậy thì kể tui nghe với.",
+    "Theo mấy bà, học khoá edit có đáng tiền không?",
+]
+
+# Mặc định cho các cài đặt mới của từng tài khoản
+DEFAULT_WINDOWS = "11:00-14:00,19:30-01:00"   # giờ vàng: trưa và 19h30 tới 1h sáng
+ACCOUNT_EXTRA = {"post_windows": DEFAULT_WINDOWS, "topic_tag": "CapCut", "first_comment": "",
+                 "paused_until": "", "blur_auto": 1}
+THREAD_SEP = "\n---\n"   # trong ô soạn bài, các phần của chuỗi bài ngăn nhau bằng một dòng ---
+
 IMAGE_DIR.mkdir(parents=True, exist_ok=True)
 VIDEO_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -87,8 +111,63 @@ def db():
         con.execute("ALTER TABLE posts ADD COLUMN targets TEXT DEFAULT 'threads'")
     if "video" not in cols:
         con.execute("ALTER TABLE posts ADD COLUMN video TEXT DEFAULT ''")
+    if "thread_parts" not in cols:   # chuỗi bài: các phần trả lời nối tiếp, lưu dạng JSON
+        con.execute("ALTER TABLE posts ADD COLUMN thread_parts TEXT DEFAULT ''")
+    if "spoiler" not in cols:        # làm mờ ảnh (người xem bấm vào mới thấy rõ)
+        con.execute("ALTER TABLE posts ADD COLUMN spoiler INTEGER DEFAULT 0")
+    acols = {r["name"] for r in con.execute("PRAGMA table_info(accounts)")}
+    for name, ddl in (("post_windows", "TEXT"), ("topic_tag", "TEXT"), ("first_comment", "TEXT"),
+                      ("paused_until", "TEXT"), ("blur_auto", "INTEGER")):
+        if name not in acols:
+            con.execute(f"ALTER TABLE accounts ADD COLUMN {name} {ddl}")
     con.commit()
     return con
+
+
+def _with_defaults(acc):
+    for k, v in ACCOUNT_EXTRA.items():
+        if acc.get(k) is None:
+            acc[k] = v
+    return acc
+
+
+def parse_windows(text):
+    """'11:00-14:00,19:30-01:00' -> [(660, 840), (1170, 60)] tính bằng phút trong ngày. Chuỗi rỗng = cả ngày."""
+    out = []
+    for part in (text or "").replace(";", ",").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.fullmatch(r"(\d{1,2})(?::(\d{2}))?\s*-\s*(\d{1,2})(?::(\d{2}))?", part)
+        if not m:
+            raise PostError(f"Giờ đăng không đúng dạng: '{part}'. Ví dụ đúng: 11:00-14:00,19:30-01:00")
+        h1, m1, h2, m2 = int(m[1]), int(m[2] or 0), int(m[3]), int(m[4] or 0)
+        if h1 > 24 or h2 > 24 or m1 > 59 or m2 > 59:
+            raise PostError(f"Giờ đăng không hợp lệ: '{part}'.")
+        out.append(((h1 * 60 + m1) % 1440, (h2 * 60 + m2) % 1440))
+    return out
+
+
+def in_post_window(acc, when=None):
+    """Đang ở trong giờ vàng của tài khoản không. Khung qua nửa đêm (19:30-01:00) được hỗ trợ."""
+    wins = parse_windows(_with_defaults(dict(acc))["post_windows"])
+    if not wins:
+        return True
+    when = when or dt.datetime.now()
+    m = when.hour * 60 + when.minute
+    for a, b in wins:
+        if a == b or (a < b and a <= m < b) or (a > b and (m >= a or m < b)):
+            return True
+    return False
+
+
+def is_paused(acc, when=None):
+    """Tài khoản đang tạm nghỉ (tới hết ngày paused_until)."""
+    until = (_with_defaults(dict(acc))["paused_until"] or "").strip()
+    if not until:
+        return False
+    today = (when or dt.datetime.now()).date().isoformat()
+    return today <= until
 
 
 def now():
@@ -196,7 +275,7 @@ def ensure_default_account():
 
 def list_accounts(include_token=False):
     ensure_default_account()
-    rows = [dict(r) for r in db().execute("SELECT * FROM accounts ORDER BY id")]
+    rows = [_with_defaults(dict(r)) for r in db().execute("SELECT * FROM accounts ORDER BY id")]
     if not include_token:
         for r in rows:
             r.pop("token", None)
@@ -208,7 +287,7 @@ def get_account(aid):
     r = db().execute("SELECT * FROM accounts WHERE id=?", (aid,)).fetchone()
     if not r:
         raise PostError("Không tìm thấy tài khoản này. Thêm tài khoản ở tab Tài khoản.")
-    return dict(r)
+    return _with_defaults(dict(r))
 
 
 def default_account_id():
@@ -250,6 +329,28 @@ def update_account(aid, values):
         con.execute("UPDATE accounts SET label=? WHERE id=?", ((values["label"] or "").strip(), aid))
     if "enabled" in values:
         con.execute("UPDATE accounts SET enabled=? WHERE id=?", (1 if values["enabled"] else 0, aid))
+    if "post_windows" in values:
+        wins = (values["post_windows"] or "").strip()
+        parse_windows(wins)   # báo lỗi nếu sai dạng
+        con.execute("UPDATE accounts SET post_windows=? WHERE id=?", (wins, aid))
+    if "topic_tag" in values:
+        tag = (values["topic_tag"] or "").strip().lstrip("#").replace(".", "").replace("&", "")[:50]
+        con.execute("UPDATE accounts SET topic_tag=? WHERE id=?", (tag, aid))
+    if "first_comment" in values:
+        fc = (values["first_comment"] or "").strip()
+        if len(fc) > MAX_CHARS:
+            raise PostError(f"Bình luận đầu dài {len(fc)} ký tự, Threads giới hạn {MAX_CHARS}.")
+        con.execute("UPDATE accounts SET first_comment=? WHERE id=?", (fc, aid))
+    if "paused_until" in values:
+        until = (values["paused_until"] or "").strip()
+        if until:
+            try:
+                dt.date.fromisoformat(until)
+            except ValueError:
+                raise PostError("Ngày nghỉ phải có dạng năm-tháng-ngày, ví dụ 2026-12-11.")
+        con.execute("UPDATE accounts SET paused_until=? WHERE id=?", (until, aid))
+    if "blur_auto" in values:
+        con.execute("UPDATE accounts SET blur_auto=? WHERE id=?", (1 if values["blur_auto"] else 0, aid))
     con.commit()
     if any(k in values for k in LIMIT_KEYS):
         save_settings(aid, values)
@@ -315,15 +416,49 @@ def load_bank():
     caps = []
     for block in re.split(r"\n### ", CAPTION_FILE.read_text(encoding="utf-8"))[1:]:
         title, _, body = block.partition("\n")
-        body = body.split("\n---")[0].strip()
+        body = rewrite_bait(body.split("\n---")[0].strip(), seed=title)
         if body and not problems(body):
             caps.append({"title": title.strip(), "text": body})
     return caps
 
 
+def normalize_text(text):
+    """Đổi chữ viết tắt sang chữ đầy đủ (cmt -> bình luận, lun -> luôn...)."""
+    def rep(m):
+        full = ABBREVIATIONS[m.group(1).lower()]
+        return full[0].upper() + full[1:] if m.group(1)[0].isupper() else full
+    return ABBREV_RE.sub(rep, text)
+
+
+def rewrite_bait(text, seed=""):
+    """Thay dòng kêu gọi kiểu "bình luận MẪU" bằng một câu hỏi tự nhiên, rồi bỏ viết tắt.
+    seed giữ cho cùng một bài luôn ra cùng một câu (để nhận biết bài đã dùng)."""
+    import zlib
+    lines = text.split("\n")
+    for i, line in enumerate(lines):
+        if BAIT_RE.search(line):
+            lines[i] = QUESTION_CTAS[zlib.crc32((seed or line).encode("utf-8")) % len(QUESTION_CTAS)]
+    return normalize_text("\n".join(lines))
+
+
+def split_parts(value):
+    """Chuỗi bài lưu dạng JSON trong cột thread_parts."""
+    if not value:
+        return []
+    try:
+        return [p for p in json.loads(value) if (p or "").strip()]
+    except (ValueError, TypeError):
+        return []
+
+
 def problems(text: str, has_images: bool = False):
     """Lỗi chặn đăng. Số tiền cụ thể chỉ được phép khi bài có gắn ảnh (ảnh chụp thu nhập thật làm bằng chứng)."""
     errs = []
+    if BAIT_RE.search(text):
+        errs.append('có câu kêu gọi kiểu "bình luận MẪU" (Threads dễ bóp), hãy dùng câu hỏi tự nhiên')
+    abbr = sorted({m.lower() for m in ABBREV_RE.findall(text)})
+    if abbr:
+        errs.append("có chữ viết tắt (" + ", ".join(abbr) + "), nên viết đầy đủ")
     if not text.strip():
         errs.append("bài trống")
     if len(text) > MAX_CHARS:
@@ -339,8 +474,10 @@ def problems(text: str, has_images: bool = False):
 
 def bank_pick():
     """Lấy bài viết sẵn chưa từng dùng ở bất kỳ tài khoản nào, theo thứ tự trong file."""
-    used = {r["text"] for r in db().execute("SELECT text FROM posts")}
-    fresh = [c for c in load_bank() if c["text"] not in used]
+    rows = db().execute("SELECT text FROM posts").fetchall()
+    used = {r["text"] for r in rows}
+    used_first = {_first_line(r["text"]) for r in rows}   # bài cũ có câu kêu gọi khác vẫn nhận ra nhờ dòng đầu
+    fresh = [c for c in load_bank() if c["text"] not in used and _first_line(c["text"]) not in used_first]
     return fresh[0] if fresh else None
 
 
@@ -535,6 +672,8 @@ def publish_post(post_id):
     token = acc["token"]
     images = existing_images(split_images(p["image"]))[:MAX_IMAGES]
     errs = problems(p["text"], bool(images))
+    for i, part in enumerate(split_parts(p["thread_parts"]), 1):
+        errs += [f"phần {i}: {e}" for e in problems(part, False)]
     if errs:
         raise PostError("Bài chưa đạt: " + "; ".join(errs))
     check_limits(acc["id"])
@@ -553,12 +692,17 @@ def publish_post(post_id):
         print("Cảnh báo: không tải được ảnh nào, bài được đăng dạng chữ.")
     images = kept
 
+    # Thẻ chủ đề (1 thẻ/bài) và làm mờ ảnh: tham số phụ, Threads không nhận thì đăng lại không kèm
+    extras = {}
+    if acc.get("topic_tag"):
+        extras["topic_tag"] = acc["topic_tag"]
+    spoiler = bool(p["spoiler"]) and bool(urls)
     try:
         if not urls:
-            c = _call("POST", f"{user_id}/threads", {"media_type": "TEXT", "text": p["text"]}, token)
+            c = _create_container(user_id, {"media_type": "TEXT", "text": p["text"]}, extras, token)
         elif len(urls) == 1:
-            c = _call("POST", f"{user_id}/threads",
-                      {"media_type": "IMAGE", "image_url": urls[0], "text": p["text"]}, token)
+            c = _create_container(user_id, {"media_type": "IMAGE", "image_url": urls[0], "text": p["text"]},
+                                  dict(extras, **({"is_spoiler_media": "true"} if spoiler else {})), token)
         else:
             children = []
             for u in urls:
@@ -566,8 +710,9 @@ def publish_post(post_id):
                              {"media_type": "IMAGE", "image_url": u, "is_carousel_item": "true"}, token)
                 wait_ready(item["id"], token)
                 children.append(item["id"])
-            c = _call("POST", f"{user_id}/threads",
-                      {"media_type": "CAROUSEL", "children": ",".join(children), "text": p["text"]}, token)
+            c = _create_container(user_id, {"media_type": "CAROUSEL", "children": ",".join(children),
+                                            "text": p["text"]},
+                                  dict(extras, **({"is_spoiler_media": "true"} if spoiler else {})), token)
         wait_ready(c["id"], token)
         res = _call("POST", f"{user_id}/threads_publish", {"creation_id": c["id"]}, token)
     except PostError as e:
@@ -583,15 +728,64 @@ def publish_post(post_id):
     con.execute("UPDATE posts SET status='posted', posted_at=?, thread_id=?, permalink=?, image=?, error='' "
                 "WHERE id=?", (now(), res["id"], permalink, "|".join(images), post_id))
     con.commit()
+
+    # Chuỗi bài: từng phần trả lời nối tiếp phần trước. Bình luận link đầu: trả lời bài chính,
+    # hoặc nối vào cuối chuỗi nếu có chuỗi. Lỗi ở đây chỉ ghi cảnh báo, bài chính vẫn tính là đã đăng.
+    last_id = res["id"]
+    for i, part in enumerate(split_parts(p["thread_parts"]), 1):
+        try:
+            last_id = _reply(user_id, last_id, part, token)
+        except PostError as e:
+            print(f"Cảnh báo: không đăng được phần {i} của chuỗi bài {post_id}: {e}")
+            break
+    if acc.get("first_comment"):
+        try:
+            _reply(user_id, last_id, acc["first_comment"], token)
+        except PostError as e:
+            print(f"Cảnh báo: không đăng được bình luận link đầu cho bài {post_id} "
+                  f"(cần quyền threads_manage_replies và token mới): {e}")
     return permalink
 
 
-def refresh_metrics(aid=None):
-    """Lấy lượt xem, tim, trả lời... của các bài đã đăng. Cần quyền threads_manage_insights."""
+def _create_container(user_id, params, extras, token):
+    """Tạo container kèm tham số phụ; Threads báo không nhận tham số phụ thì tạo lại không kèm."""
+    if not extras:
+        return _call("POST", f"{user_id}/threads", params, token)
+    try:
+        return _call("POST", f"{user_id}/threads", dict(params, **extras), token)
+    except PostError as e:
+        msg = str(e).lower()
+        if "(400)" in msg and any(k in msg for k in ("param", "topic", "spoiler", "invalid", "unknown", "not")):
+            print(f"Cảnh báo: Threads không nhận {', '.join(extras)} ({e}); đăng lại không kèm.")
+            return _call("POST", f"{user_id}/threads", params, token)
+        raise
+
+
+def _reply(user_id, reply_to_id, text, token):
+    """Đăng một trả lời (bình luận) dưới bài reply_to_id. Trả về id của trả lời vừa đăng."""
+    errs = [e for e in problems(text, False) if "con số thu nhập" not in e]
+    if errs:
+        raise PostError("nội dung chưa đạt: " + "; ".join(errs))
+    c = _call("POST", f"{user_id}/threads",
+              {"media_type": "TEXT", "text": text, "reply_to_id": reply_to_id}, token)
+    wait_ready(c["id"], token)
+    return _call("POST", f"{user_id}/threads_publish", {"creation_id": c["id"]}, token)["id"]
+
+
+def refresh_metrics(aid=None, since_days=None):
+    """Lấy lượt xem, tim, trả lời... của các bài đã đăng. Cần quyền threads_manage_insights.
+    since_days: chỉ cập nhật bài đăng trong vài ngày gần đây (lịch tự đăng dùng để đỡ tốn lượt gọi API)."""
     con = db()
     tokens = {a["id"]: a["token"] for a in list_accounts(include_token=True)}
     q = "SELECT id, thread_id, permalink, account_id FROM posts WHERE status='posted' AND thread_id != ''"
-    rows = con.execute(q + (" AND account_id=?" if aid else ""), ((aid,) if aid else ())).fetchall()
+    args = []
+    if aid:
+        q += " AND account_id=?"
+        args.append(aid)
+    if since_days:
+        q += " AND posted_at >= ?"
+        args.append((dt.datetime.now() - dt.timedelta(days=since_days)).isoformat(timespec="seconds"))
+    rows = con.execute(q, args).fetchall()
     updated = 0
     for r in rows:
         token = tokens.get(r["account_id"])
@@ -702,43 +896,83 @@ def _first_line(text):
     return text.strip().split("\n", 1)[0].strip().lower()
 
 
+def style_of(angle):
+    """Nhận ra công thức của một bài từ cột angle (bài cũ không có tên công thức thì là bài tuyển dài)."""
+    import generator
+    a = angle or ""
+    for s in generator.STYLES:
+        if s != "Bài tuyển dài" and s in a:
+            return s
+    return "Bài tuyển dài"
+
+
+def style_weights(aid, days=14):
+    """Trọng số chọn công thức cho bài tự động, học từ số liệu thật của chính tài khoản.
+    Điểm = lượt xem TB + 20 x bình luận TB trong 14 ngày gần nhất. Công thức có dưới 5 bài dùng điểm mặc định
+    để vẫn được thử; mỗi công thức giữ tối thiểu 4% tỉ lệ để không bao giờ bị bỏ hẳn."""
+    import generator
+    since = (dt.datetime.now() - dt.timedelta(days=days)).isoformat(timespec="seconds")
+    rows = db().execute("SELECT angle, views, replies FROM posts WHERE account_id=? AND status='posted' "
+                        "AND views IS NOT NULL AND posted_at >= ?", (aid, since)).fetchall()
+    stats = {}
+    for r in rows:
+        stats.setdefault(style_of(r["angle"]), []).append((r["views"] or 0) + 20 * (r["replies"] or 0))
+    known = [sum(v) / len(v) for v in stats.values() if len(v) >= 5]
+    default = max(known) if known else 1.0   # công thức mới được thử ngang công thức tốt nhất
+    scores = {}
+    for s in generator.STYLES:
+        v = stats.get(s, [])
+        scores[s] = (sum(v) / len(v)) if len(v) >= 5 else default * generator.STYLE_PRIOR.get(s, 1.0)
+    total = sum(scores.values()) or 1.0
+    floor = 0.04
+    weights = {s: floor + (1 - floor * len(scores)) * (sc / total) for s, sc in scores.items()}
+    return weights
+
+
 def make_auto_post(aid):
-    """Tự tạo một bài mới kèm 1-2 ảnh ngẫu nhiên. Trả về (góc bài, caption, ảnh).
+    """Tự tạo một bài mới kèm 1-2 ảnh ngẫu nhiên. Trả về (góc bài, caption, ảnh, các phần chuỗi bài).
     Không trùng bài nào đã có ở mọi tài khoản, không lặp câu mở đầu của các bài gần nhất trên mọi tài khoản.
-    Xen kẽ theo công thức: cứ 3 bài thì 2 bài khoe ngắn, 1 bài tuyển dài (ưu tiên kho bài viết sẵn)."""
+    Công thức được chọn theo trọng số học từ số liệu (style_weights)."""
     import generator
     con = db()
     rows = con.execute("SELECT text, angle, account_id FROM posts ORDER BY id DESC").fetchall()
     n_acc = max(1, con.execute("SELECT COUNT(*) FROM accounts WHERE enabled=1").fetchone()[0])
     used_texts = {r["text"].strip() for r in rows}
+    used_first = {_first_line(r["text"]) for r in rows}
     recent_openers = {_first_line(r["text"]) for r in rows[:3 + n_acc]}
-    n_auto = sum(1 for r in rows if (r["angle"] or "").startswith("Tự động") and r["account_id"] == aid)
-    style = ["Khoe ngắn", "Bài tuyển dài", "Khoe ngắn"][n_auto % 3]
-    if style == "Khoe ngắn" and n_auto % 6 == 5:   # cứ 6 bài tự động thì có 1 bài tổng kết tuần
-        style = "Tổng kết tuần"
+    weights = style_weights(aid)
+    style = random.choices(list(weights), weights=list(weights.values()))[0]
 
     if style == "Bài tuyển dài":
         c = bank_pick()
         if c:
-            return f"Tự động – {c['title']}", c["text"], random_images()
+            return f"Tự động – {c['title']}", c["text"], random_images(), []
     for _ in range(80):
         r = generator.generate(style=style)
         if not r:
             continue
-        angle, text = r
-        if text.strip() in used_texts or _first_line(text) in recent_openers:
+        angle, text, parts = r
+        first = _first_line(text)
+        if text.strip() in used_texts or first in recent_openers:
             continue
-        return f"Tự động – {angle}", text, random_images()
+        if style == "Chuỗi hướng dẫn" and first in used_first and random.random() < 0.7:
+            continue   # chuỗi bài có ít câu mở đầu, hạn chế lặp lại
+        return f"Tự động – {angle}", text, random_images(), parts
     raise PostError("Không ghép được caption mới không trùng bài cũ. Nhắn Claude bổ sung kho câu hoặc viết thêm bài.")
 
 
 def auto_post(aid):
     """Dùng cho lịch tự đăng khi hàng chờ của tài khoản trống và tài khoản đang bật Tự động đăng."""
     check_limits(aid)          # kiểm tra trước để không tạo bài thừa khi đang chạm giới hạn
-    angle, text, images = make_auto_post(aid)
+    angle, text, images, parts = make_auto_post(aid)
+    acc = get_account(aid)
+    # Mẹo viral: ảnh mờ khiến người lướt dừng lại -> làm mờ ảnh ở bài khoe kết quả nếu tài khoản bật
+    spoiler = 1 if (acc.get("blur_auto") and images and style_of(angle) in ("Khoe ngắn", "Tổng kết tuần")) else 0
     con = db()
     ts = now()
-    cur = con.execute("INSERT INTO posts (text, angle, image, status, created_at, approved_at, account_id) "
-                      "VALUES (?,?,?,?,?,?,?)", (text, angle, "|".join(images), "approved", ts, ts, aid))
+    cur = con.execute("INSERT INTO posts (text, angle, image, status, created_at, approved_at, account_id, "
+                      "thread_parts, spoiler) VALUES (?,?,?,?,?,?,?,?,?)",
+                      (text, angle, "|".join(images), "approved", ts, ts, aid,
+                       json.dumps(parts, ensure_ascii=False) if parts else "", spoiler))
     con.commit()
     return cur.lastrowid, publish_post(cur.lastrowid)
