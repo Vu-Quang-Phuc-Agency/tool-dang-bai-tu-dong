@@ -1,0 +1,11 @@
+{
+  "version": "0.0.1",
+  "configurations": [
+    {
+      "name": "threads-studio",
+      "runtimeExecutable": "python",
+      "runtimeArgs": ["tool/app.py", "--no-browser"],
+      "port": 5050
+    }
+  ]
+}

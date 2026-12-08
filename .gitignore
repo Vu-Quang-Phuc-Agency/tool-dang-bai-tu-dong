@@ -1,4 +1,34 @@
+# Thông tin bí mật: không bao giờ đưa lên GitHub
+tool/token.txt
+tool/imgbb_key.txt
+tool/fb_page_id.txt
+tool/fb_token.txt
+tool/youtube_client_secret.json
+tool/youtube_token.json
+tool/tiktok_client_key.txt
+tool/tiktok_client_secret.txt
+tool/tiktok_token.json
+
+# Dữ liệu chạy trên máy (data.db chứa token của mọi tài khoản)
 data/
+tool/data.db
+tool/data.db-journal
+*.db
+*.db-journal
+tool/kho_anh/
+tool/kho_video/
+tool/run_log.txt
+tool/posted_log.json
+
+# File tạm, môi trường, bản build
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+node_modules/
 node/node_modules/
 *.log
+packages/npm/app/
+packages/maven/target/
 .DS_Store
+Thumbs.db
