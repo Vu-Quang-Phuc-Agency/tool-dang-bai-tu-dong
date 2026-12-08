@@ -1,0 +1,85 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<project xmlns="http://maven.apache.org/POM/4.0.0"
+         xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance"
+         xsi:schemaLocation="http://maven.apache.org/POM/4.0.0 https://maven.apache.org/xsd/maven-4.0.0.xsd">
+  <modelVersion>4.0.0</modelVersion>
+
+  <groupId>com.qphucteam</groupId>
+  <artifactId>threads-studio</artifactId>
+  <version>1.0.0</version>
+  <packaging>jar</packaging>
+
+  <name>Threads Studio</name>
+  <description>Soan, duyet, dang bai Threads, Facebook Page, YouTube, TikTok - QPhucTeam</description>
+
+  <properties>
+    <project.build.sourceEncoding>UTF-8</project.build.sourceEncoding>
+    <maven.compiler.release>17</maven.compiler.release>
+  </properties>
+
+  <build>
+    <finalName>threads-studio</finalName>
+
+    <resources>
+      <resource>
+        <directory>${project.basedir}/../../tool</directory>
+        <targetPath>app</targetPath>
+        <includes>
+          <include>app.py</include>
+          <include>core.py</include>
+          <include>generator.py</include>
+          <include>threads_bot.py</include>
+          <include>post_scheduled.py</include>
+          <include>platforms.py</include>
+          <include>yt_auth.py</include>
+          <include>tiktok_auth.py</include>
+          <include>requirements.txt</include>
+          <include>README.md</include>
+          <include>static/**</include>
+        </includes>
+      </resource>
+      <resource>
+        <directory>${project.basedir}/../..</directory>
+        <targetPath>app</targetPath>
+        <includes>
+          <include>02_Caption_tuyen_creator.md</include>
+        </includes>
+      </resource>
+    </resources>
+
+    <plugins>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-compiler-plugin</artifactId>
+        <version>3.13.0</version>
+        <configuration>
+          <release>17</release>
+        </configuration>
+      </plugin>
+      <plugin>
+        <groupId>org.apache.maven.plugins</groupId>
+        <artifactId>maven-jar-plugin</artifactId>
+        <version>3.4.2</version>
+        <configuration>
+          <archive>
+            <manifest>
+              <mainClass>com.qphucteam.threadsstudio.Launcher</mainClass>
+            </manifest>
+            <manifestEntries>
+              <Implementation-Title>Threads Studio</Implementation-Title>
+              <Implementation-Version>${project.version}</Implementation-Version>
+            </manifestEntries>
+          </archive>
+        </configuration>
+      </plugin>
+    </plugins>
+  </build>
+
+  <distributionManagement>
+    <repository>
+      <id>github</id>
+      <name>GitHub Packages - Vu Quang Phuc Agency</name>
+      <url>https://maven.pkg.github.com/Vu-Quang-Phuc-Agency/tool-dang-bai-tu-dong</url>
+    </repository>
+  </distributionManagement>
+</project>

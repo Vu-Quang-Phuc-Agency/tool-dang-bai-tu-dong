@@ -1,0 +1,35 @@
+name: qphucteam-threads-studio
+
+x-build: &default-build
+  context: ../..
+  dockerfile: packages/container/Dockerfile
+
+services:
+  app:
+    build: *default-build
+    image: qphucteam/threads-studio:latest
+    container_name: threads-studio
+    ports:
+      - "5050:5050"
+    environment:
+      PORT: "5050"
+      HOST: "0.0.0.0"
+    volumes:
+      - threads-data:/data
+    restart: unless-stopped
+
+  scheduler:
+    profiles: ["scheduler"]
+    build: *default-build
+    image: qphucteam/threads-studio:latest
+    container_name: threads-studio-scheduler
+    command: ["sh", "-c", "while :; do python /app/tool/post_scheduled.py; sleep 720; done"]
+    environment:
+      HOST: "0.0.0.0"
+      PORT: "5050"
+    volumes:
+      - threads-data:/data
+    restart: unless-stopped
+
+volumes:
+  threads-data:

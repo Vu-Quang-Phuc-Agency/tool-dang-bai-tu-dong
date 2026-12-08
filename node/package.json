@@ -1,0 +1,44 @@
+{
+  "name": "threads-studio-node",
+  "version": "1.2.0",
+  "private": true,
+  "description": "Threads Studio - bản web Node.js chạy nội bộ: soạn, duyệt, đăng bài Threads, Facebook, Instagram, X, LinkedIn, Pinterest, YouTube, TikTok, Telegram, Discord, Mastodon, Bluesky và webhook",
+  "license": "UNLICENSED",
+  "main": "cli.js",
+  "bin": {
+    "threads-studio": "cli.js"
+  },
+  "files": [
+    "cli.js",
+    "server.js",
+    "lib",
+    "public",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "start": "node cli.js",
+    "scheduler": "node lib/scheduler.js",
+    "scheduler:loop": "node lib/scheduler.js --loop",
+    "test": "node --test test/*.test.js",
+    "auth:youtube": "node cli.js --auth youtube",
+    "auth:tiktok": "node cli.js --auth tiktok",
+    "auth:x": "node cli.js --auth x",
+    "auth:linkedin": "node cli.js --auth linkedin",
+    "auth:pinterest": "node cli.js --auth pinterest",
+    "auth:instagram": "node cli.js --auth instagram",
+    "auth:telegram": "node cli.js --auth telegram",
+    "auth:discord": "node cli.js --auth discord",
+    "auth:mastodon": "node cli.js --auth mastodon",
+    "auth:bluesky": "node cli.js --auth bluesky",
+    "auth:webhook": "node cli.js --auth webhook"
+  },
+  "dependencies": {
+    "express": "^5.3.0",
+    "multer": "^2.5.0",
+    "node-sqlite3-wasm": "^0.8.61",
+    "sharp": "^0.35.6"
+  }
+}
