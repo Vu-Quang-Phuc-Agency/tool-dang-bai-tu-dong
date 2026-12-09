@@ -593,27 +593,8 @@ def _save_upload(path, url):
     con.commit()
 
 
-def upload_temp(path: pathlib.Path) -> str:
-    """Đưa ảnh lên chỗ trung gian để Threads có link công khai mà tải về.
-    Có key ImgBB (imgbb_key.txt) thì dùng ImgBB; chưa có thì dùng Litterbox.
-    Mỗi ảnh chỉ tải lên một lần rồi dùng lại link trong 22 giờ, để không bị ImgBB chặn vì tải quá nhiều."""
-    cached = _cached_upload(path)
-    if cached:
-        return cached
-    key = read_imgbb_key()
-    if key:
-        until = _setting("imgbb_paused_until")
-        if until and dt.datetime.now() < dt.datetime.fromisoformat(until):
-            raise PostError(f"ImgBB đang tạm chặn vì tải quá nhiều, tool ngừng tải ảnh tới {until[11:16]}")
-        try:
-            url = upload_imgbb(prepare_image(path), key, path.stem[:60])
-        except PostError as e:
-            if "rate limit" in str(e).lower():
-                until = (dt.datetime.now() + dt.timedelta(hours=IMGBB_PAUSE_HOURS)).isoformat(timespec="seconds")
-                _setting("imgbb_paused_until", until)
-            raise
-        _save_upload(path, url)
-        return url
+def _upload_litterbox(path: pathlib.Path) -> str:
+    """Dự phòng: đưa ảnh lên Litterbox (lưu 24 giờ). Dịch vụ này hay chặn nên có thể lỗi."""
     data = prepare_image(path)
     boundary = uuid.uuid4().hex
     parts = []
@@ -638,6 +619,32 @@ def upload_temp(path: pathlib.Path) -> str:
             last = str(e)
         time.sleep(3 * (attempt + 1))
     raise PostError(f"Không tải được ảnh {path.name} lên Litterbox để lấy link: {last}")
+
+
+def upload_temp(path: pathlib.Path) -> str:
+    """Đưa ảnh lên chỗ trung gian để Threads có link công khai mà tải về.
+    Có key ImgBB thì thử ImgBB trước. Nếu ImgBB đang tạm chặn hoặc vừa báo giới hạn
+    thì chuyển sang Litterbox (dự phòng) thay vì bỏ ảnh. Chưa có key thì dùng Litterbox luôn.
+    Mỗi ảnh chỉ tải lên một lần rồi dùng lại link trong 22 giờ."""
+    cached = _cached_upload(path)
+    if cached:
+        return cached
+    key = read_imgbb_key()
+    if key:
+        until = _setting("imgbb_paused_until")
+        paused = bool(until) and dt.datetime.now() < dt.datetime.fromisoformat(until)
+        if not paused:
+            try:
+                url = upload_imgbb(prepare_image(path), key, path.stem[:60])
+                _save_upload(path, url)
+                return url
+            except PostError as e:
+                if "rate limit" not in str(e).lower():
+                    raise
+                until = (dt.datetime.now() + dt.timedelta(hours=IMGBB_PAUSE_HOURS)).isoformat(timespec="seconds")
+                _setting("imgbb_paused_until", until)
+        # ImgBB đang chặn: chuyển sang Litterbox
+    return _upload_litterbox(path)
 
 
 # ---------------------------------------------------------------- Threads API
