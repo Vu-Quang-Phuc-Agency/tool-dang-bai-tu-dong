@@ -9,7 +9,9 @@ const fs = require("node:fs");
 const path = require("node:path");
 const express = require("express");
 const multer = require("multer");
+if (require.main === module) require("./lib/env").loadEnv();
 const core = require("./lib/core");
+const { usePostgres } = require("./lib/db");
 const generator = require("./lib/generator");
 const platforms = require("./lib/platforms");
 const platformConfig = require("./lib/platformConfig");
@@ -146,7 +148,9 @@ app.get("/api/state", (req, res) => {
     .map((r) => ({ name: r.name, added_at: r.added_at }));
   const used = new Set(posts.map((p) => p.text));
   const usedFirst = new Set(posts.map((p) => core.firstLine(p.text)));
-  const bankLeft = core.loadBank().filter((c) => !used.has(c.text) && !usedFirst.has(core.firstLine(c.text))).length;
+  const bank = core.loadBank();
+  const bankLeft = bank.filter((c) => !used.has(c.text) && !usedFirst.has(core.firstLine(c.text))).length;
+  const bankOverused = bank.length > 0 && !core.bankPick();
   const accounts = core.listAccounts();
   for (const a of accounts) {
     a.posted = con.get("SELECT COUNT(*) AS c FROM posts WHERE account_id=? AND status='posted'", [a.id]).c;
@@ -155,8 +159,9 @@ app.get("/api/state", (req, res) => {
     posts, images, videos: core.listVideos(),
     platforms: platforms.platformStatus(), platform_configs: platformConfig.getMasked(),
     platform_accounts: platformAccounts.list(), data_dir: core.DATA_DIR,
-    bank_left: bankLeft, bank_total: core.loadBank().length,
+    bank_left: bankLeft, bank_total: bank.length, bank_overused: bankOverused,
     secrets_allowed: !PUBLIC_DEPLOY,
+    database: usePostgres() ? "neon" : "sqlite",
     angles: Object.keys(generator.ANGLES), styles: generator.STYLES,
     accounts, max_images: core.MAX_IMAGES,
   });
@@ -215,7 +220,13 @@ app.post("/api/generate", (req, res) => {
 
 app.post("/api/bank", (req, res) => {
   const c = core.bankPick();
-  if (!c) return res.json({ empty: true, error: "Kho caption viết sẵn đang trống. Kiểm tra file 02_Caption_tuyen_creator.md." });
+  if (!c) {
+    const total = core.loadBank().length;
+    const error = total
+      ? "Các bài viết sẵn đã dùng quá nhiều lần. Ghép caption mới để tránh lặp nội dung."
+      : "Kho caption viết sẵn đang trống. Kiểm tra file 02_Caption_tuyen_creator.md.";
+    return res.json({ empty: true, overused: total > 0, error });
+  }
   res.json({ angle: c.title, text: c.text, images: core.randomImages(), recycled: !!c.recycled });
 });
 
@@ -417,7 +428,8 @@ app.post("/api/images", uploadImages.array("files"), (req, res) => {
   if (files.length) {
     const con = core.db();
     for (const f of files) {
-      con.run("INSERT OR REPLACE INTO images (name, public_url, added_at) VALUES (?,?,?)",
+      con.run("INSERT INTO images (name, public_url, added_at) VALUES (?,?,?) " +
+        "ON CONFLICT(name) DO UPDATE SET public_url=excluded.public_url, added_at=excluded.added_at",
         [f.filename, "", core.now()]);
       saved.push(f.filename);
     }
@@ -485,6 +497,7 @@ function start({ host = HOST, port = PORT, noBrowser = false } = {}) {
   const server = app.listen(port, host, () => {
     console.log(`Threads Studio (Node.js) đang chạy tại ${url}`);
     console.log(`Dữ liệu: ${core.DATA_DIR}`);
+    console.log(`Cơ sở dữ liệu: ${usePostgres() ? "Neon/Postgres (DATABASE_URL)" : "SQLite " + core.DB_FILE}`);
     if (!noBrowser) setTimeout(() => openBrowser(url), 1200);
   });
   server.on("error", (e) => {
