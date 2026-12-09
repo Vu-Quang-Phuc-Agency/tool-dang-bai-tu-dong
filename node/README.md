@@ -216,6 +216,8 @@ node cli.js [tùy chọn]
 npm test
 ```
 
+Sau khi sửa `02_Caption_tuyen_creator.md`, chạy `npm run sync:bank` để cập nhật bản nhúng dùng khi deploy thiếu file gốc. Khi chạy trên Vercel (`VERCEL=1`), `/api/secrets` bị chặn để không lộ token trên bản công khai.
+
 Test dùng mock HTTP server, không gọi Internet và không cần token thật:
 
 - `test/platforms.test.js`: registry 13 nền tảng, điều kiện ảnh/video/giới hạn ký tự và luồng đăng

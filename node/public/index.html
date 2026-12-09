@@ -312,7 +312,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 
 <script>
 const $ = s => document.querySelector(s);
-let S = {posts: [], images: [], videos: [], platforms: {}, angles: [], bank_left: 0, bank_total: 0, platform_accounts: [], secrets: null};
+let S = {posts: [], images: [], videos: [], platforms: {}, angles: [], bank_left: 0, bank_total: 0, platform_accounts: [], secrets: null, secrets_allowed: true};
 let cur = {angle: "", images: [], targets: ["threads"], video: "", accounts: {}};
 let editing = null, editImages = [], editTargets = [], editVideo = "", editAccounts = {};
 
@@ -736,7 +736,7 @@ function renderAccounts() {
       <button class="btn" data-acc="save-limits" data-id="${a.id}">Lưu cài đặt</button>
       <button class="btn" data-acc="toggle" data-id="${a.id}">${a.enabled ? "Tắt tài khoản" : "Bật tài khoản"}</button>
       <button class="btn" data-acc="rename" data-id="${a.id}">Đổi tên</button>
-      <button class="btn" data-acc="show-token" data-id="${a.id}">Xem token</button>
+      <button class="btn" data-acc="show-token" data-id="${a.id}" ${S.secrets_allowed ? "" : "disabled title='Bản chạy công khai không cho xem lại token'"}>Xem token</button>
       <button class="btn" data-acc="retoken" data-id="${a.id}">Đổi token</button>
       <button class="btn danger" data-acc="delete" data-id="${a.id}" ${a.posted ? "disabled title='Đã có bài đăng, chỉ có thể tắt'" : ""}>Xoá</button>
     </div></div>`).join("") : `<div class="empty">Chưa có tài khoản nào.</div>`;
@@ -971,7 +971,7 @@ function platformAccountBlock(k, a) {
       <label class="row" style="flex-direction:row;align-items:center;gap:8px"><input type="checkbox" data-paenabled ${a.enabled ? "checked" : ""}> Bật tài khoản này</label>
       ${(a.fields || []).map(f => platformField(f, "paf")).join("")}
       <div class="pactions"><button class="btn primary" data-pasave="${a.id}" data-platform="${k}">Lưu tài khoản</button>
-      <button class="btn" data-pareveal="${a.id}">Xem thông tin đã lưu</button>
+      <button class="btn" data-pareveal="${a.id}" ${S.secrets_allowed ? "" : "disabled"} title="${S.secrets_allowed ? "" : "Bản chạy công khai không cho xem lại token"}">Xem thông tin đã lưu</button>
       <button class="btn danger" data-padel="${a.id}" data-platform="${k}">Xoá tài khoản</button></div>
     </div></details>`;
 }
@@ -996,7 +996,7 @@ function renderPlatforms() {
       ${fields.length ? `<div class="muted" style="font-size:13px;margin-top:10px">Tài khoản mặc định (file chung)</div>
         <div class="pcfg">${fields.map(f => platformField(f, "pf")).join("")}
         <div class="pactions"><button class="btn primary" data-psave="${k}">Lưu cấu hình</button>
-        <button class="btn" data-preveal="${k}">Xem thông tin đã lưu</button>
+        <button class="btn" data-preveal="${k}" ${S.secrets_allowed ? "" : "disabled"} title="${S.secrets_allowed ? "" : "Bản chạy công khai không cho xem lại token"}">Xem thông tin đã lưu</button>
         <button class="btn danger" data-pclear="${k}">Xoá cấu hình</button></div></div>` : ""}
       ${k !== "threads" ? `<div class="muted" style="font-size:13px;margin-top:12px">Tài khoản riêng của kênh</div>
         ${accounts.map(a => platformAccountBlock(k, a)).join("")}

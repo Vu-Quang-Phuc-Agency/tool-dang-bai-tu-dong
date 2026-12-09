@@ -79,6 +79,7 @@ test("trang chủ và trạng thái ban đầu", async () => {
   assert.equal(s.json.data_dir, DATA);
   assert.equal(s.json.bank_left, 2);
   assert.equal(s.json.bank_total, 2);
+  assert.equal(s.json.secrets_allowed, true);
   assert.deepEqual(s.json.accounts, []);
   assert.ok(Array.isArray(s.json.platform_configs.telegram.fields));
   assert.ok(Array.isArray(s.json.platform_accounts));

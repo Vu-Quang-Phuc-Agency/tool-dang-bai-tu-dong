@@ -18,6 +18,7 @@ const { secureFilename, openBrowser } = require("./lib/util");
 
 const HOST = process.env.HOST || "127.0.0.1";
 const PORT = parseInt(process.env.PORT || "5050", 10);
+const PUBLIC_DEPLOY = !!process.env.VERCEL || process.env.THREADS_STUDIO_DISABLE_SECRET_REVEAL === "1";
 const PUBLIC_DIR = path.join(__dirname, "public");
 const IMG_EXT = new Set([".jpg", ".jpeg", ".png", ".webp", ".gif", ".bmp"]);
 const MAX_UPLOAD_MB = parseInt(process.env.MAX_UPLOAD_MB || "4096", 10);
@@ -155,6 +156,7 @@ app.get("/api/state", (req, res) => {
     platforms: platforms.platformStatus(), platform_configs: platformConfig.getMasked(),
     platform_accounts: platformAccounts.list(), data_dir: core.DATA_DIR,
     bank_left: bankLeft, bank_total: core.loadBank().length,
+    secrets_allowed: !PUBLIC_DEPLOY,
     angles: Object.keys(generator.ANGLES), styles: generator.STYLES,
     accounts, max_images: core.MAX_IMAGES,
   });
@@ -163,7 +165,9 @@ app.get("/api/state", (req, res) => {
 // ---------------------------------------------------------------- tài khoản
 
 app.get("/api/secrets", (req, res) => {
-  /** Chỉ trả khi người dùng bấm xem trong giao diện; API trạng thái vẫn che bí mật. */
+  /** Chỉ trả khi người dùng bấm xem trong giao diện; API trạng thái vẫn che bí mật.
+   * Trên bản deploy công khai thì chặn để không lộ token cho người lạ. */
+  if (PUBLIC_DEPLOY) return res.status(403).json({ error: "Bản chạy công khai không cho xem lại token. Chạy tool trên máy để xem." });
   res.set("Cache-Control", "no-store");
   const accounts = {};
   for (const a of core.listAccounts(true)) accounts[a.id] = a.token || "";
