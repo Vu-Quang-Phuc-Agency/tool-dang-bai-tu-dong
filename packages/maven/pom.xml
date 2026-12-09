@@ -6,7 +6,7 @@
 
   <groupId>com.qphucteam</groupId>
   <artifactId>threads-studio</artifactId>
-  <version>1.0.0</version>
+  <version>1.2.1</version>
   <packaging>jar</packaging>
 
   <name>Threads Studio</name>
