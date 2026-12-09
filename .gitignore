@@ -32,3 +32,8 @@ packages/npm/app/
 packages/maven/target/
 .DS_Store
 Thumbs.db
+
+# chuỗi kết nối Neon (có mật khẩu)
+tool/neon_url.txt
+
+.env
