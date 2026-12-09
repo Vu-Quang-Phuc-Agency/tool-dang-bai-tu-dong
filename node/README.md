@@ -116,8 +116,10 @@ node cli.js --auth pinterest --manual
 | Webhook | `webhook_url.txt`, tùy chọn `webhook_secret.txt` | Gửi JSON kèm chữ ký HMAC-SHA256 ở header `X-Threads-Studio-Signature` |
 
 Cũng có thể nhập cấu hình ngay trong tab **Kênh** của giao diện: mỗi nền tảng có form riêng,
-ô bí mật chỉ hiện trạng thái "đã lưu" (để trống nếu không đổi), nút **Xoá cấu hình** xoá các file
-của kênh đó. Token OAuth vẫn lấy bằng `--auth` hoặc dán JSON ở ô nâng cao.
+ô bí mật chỉ hiện trạng thái "đã lưu" (để trống nếu không đổi), nút **Xem thông tin đã lưu** hiện lại
+token/mật khẩu đã lưu, nút **Xoá cấu hình** xoá các file của kênh đó. Token OAuth vẫn lấy bằng `--auth`
+hoặc dán JSON ở ô nâng cao. Tab **Tài khoản** cũng có nút **Xem token** cho từng tài khoản Threads.
+Thông tin đăng nhập chỉ nên xem trên máy tin cậy; API trạng thái vẫn che các giá trị này.
 
 Mỗi nền tảng (trừ Threads) có thể lưu **nhiều tài khoản** ngay trong tab Kênh: mở **+ Thêm tài khoản**,
 nhập nhãn và cấu hình, tick **Bật tài khoản này**. Khi soạn hoặc sửa bài, chọn tài khoản tương ứng ở

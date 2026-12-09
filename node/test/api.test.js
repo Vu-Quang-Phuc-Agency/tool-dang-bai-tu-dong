@@ -94,7 +94,11 @@ test("thêm tài khoản Threads, chặn trùng và cập nhật cài đặt", a
   const list = await api("GET", "/api/accounts");
   const acc = list.json.accounts.find((a) => a.id === accountId);
   assert.equal(acc.username, "tester");
-  assert.equal(acc.token, undefined, "không trả token ra API");
+  assert.equal(acc.token, undefined, "không trả token ra API trạng thái");
+
+  const secrets = await api("GET", "/api/secrets");
+  assert.equal(secrets.status, 200);
+  assert.equal(secrets.json.accounts[accountId], "good-token", "chỉ trả token khi gọi API xem thông tin");
 
   const bad = await api("PUT", `/api/accounts/${accountId}`, { post_windows: "sai" });
   assert.equal(bad.status, 400);
@@ -271,6 +275,10 @@ test("lưu và xoá cấu hình kênh, không trả lại giá trị bí mật",
   const state = await api("GET", "/api/state");
   assert.equal(state.json.platforms.telegram.configured, true);
 
+  const secrets = await api("GET", "/api/secrets");
+  assert.equal(secrets.json.platform_configs.telegram.bot_token, "123:secret");
+  assert.equal(secrets.json.platform_configs.telegram.chat_id, "@kenh_test");
+
   const bad = await api("PUT", "/api/platform-config/discord", { webhook_url: "ftp://nope" });
   assert.equal(bad.status, 400);
 
@@ -298,6 +306,10 @@ test("nhiều tài khoản kênh: thêm, sửa, che bí mật và xoá", async (
 
   const list = await api("GET", "/api/platform-accounts?platform=telegram");
   assert.ok(list.json.accounts.some((a) => a.id === acc.id));
+
+  const secrets = await api("GET", "/api/secrets");
+  assert.equal(secrets.json.platform_accounts[acc.id].bot_token, "9:secret");
+  assert.equal(secrets.json.platform_accounts[acc.id].chat_id, "@phu2");
 
   const del = await api("DELETE", `/api/platform-accounts/${acc.id}`);
   assert.equal(del.status, 200);

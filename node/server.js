@@ -161,6 +161,18 @@ app.get("/api/state", (req, res) => {
 
 // ---------------------------------------------------------------- tài khoản
 
+app.get("/api/secrets", (req, res) => {
+  /** Chỉ trả khi người dùng bấm xem trong giao diện; API trạng thái vẫn che bí mật. */
+  res.set("Cache-Control", "no-store");
+  const accounts = {};
+  for (const a of core.listAccounts(true)) accounts[a.id] = a.token || "";
+  const platform_configs = {};
+  for (const key of Object.keys(platformConfig.FIELDS)) platform_configs[key] = platformConfig.values(key);
+  const platform_accounts = {};
+  for (const a of platformAccounts.list()) platform_accounts[a.id] = platformAccounts.values(a.id);
+  res.json({ accounts, platform_configs, platform_accounts });
+});
+
 app.get("/api/accounts", (req, res) => {
   res.json({ accounts: core.listAccounts() });
 });

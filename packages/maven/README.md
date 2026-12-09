@@ -53,7 +53,7 @@ Dùng trong project khác (chỉ để lấy jar kèm launcher):
 <dependency>
   <groupId>com.qphucteam</groupId>
   <artifactId>threads-studio</artifactId>
-  <version>1.2.1</version>
+  <version>1.2.2</version>
 </dependency>
 ```
 
@@ -79,5 +79,5 @@ Rồi chạy:
 mvn deploy
 ```
 
-Artifact: `com.qphucteam:threads-studio:1.2.1` tại
+Artifact: `com.qphucteam:threads-studio:1.2.2` tại
 `https://maven.pkg.github.com/Vu-Quang-Phuc-Agency/tool-dang-bai-tu-dong`.
