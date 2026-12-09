@@ -28,7 +28,9 @@ const VIDEO_DIR = path.join(DATA_DIR, "kho_video");
 const VIDEO_EXT = new Set([".mp4", ".mov", ".webm", ".m4v"]);
 const PLATFORMS = require("./platformKeys");
 
-const API = "https://graph.threads.net/v1.0";
+const API = (process.env.THREADS_API_BASE || "https://graph.threads.net/v1.0").replace(/\/+$/, "");
+const WAIT_INITIAL_MS = parseInt(process.env.THREADS_WAIT_MS || "3000", 10);
+const WAIT_POLL_MS = parseInt(process.env.THREADS_POLL_MS || "5000", 10);
 const LITTERBOX = process.env.LITTERBOX_URL || "https://litterbox.catbox.moe/resources/internals/api.php";
 const IMGBB_API = process.env.IMGBB_API || "https://api.imgbb.com/1/upload";
 const MAX_CHARS = 500;
@@ -753,7 +755,7 @@ async function me(token) {
 async function waitReady(containerId, token, timeout = 120) {
   /** Chờ Threads xử lý xong container (ảnh cần vài giây để tải về). */
   const start = Date.now();
-  await sleep(3000);
+  await sleep(WAIT_INITIAL_MS);
   while (true) {
     const info = await _call("GET", containerId, { fields: "status,error_message" }, token);
     const status = info.status;
@@ -762,7 +764,7 @@ async function waitReady(containerId, token, timeout = 120) {
       throw new PostError(`Threads không xử lý được bài: ${info.error_message || status}`);
     }
     if (Date.now() - start > timeout * 1000) throw new PostError("Threads xử lý bài quá lâu, thử đăng lại sau.");
-    await sleep(5000);
+    await sleep(WAIT_POLL_MS);
   }
 }
 

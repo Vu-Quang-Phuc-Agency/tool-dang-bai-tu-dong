@@ -204,6 +204,8 @@ node cli.js [tùy chọn]
 | `BLUESKY_HANDLE`, `BLUESKY_APP_PASSWORD`, `BLUESKY_PDS` | Thay cho file Bluesky; PDS mặc định `https://bsky.social` |
 | `WEBHOOK_URL`, `WEBHOOK_SECRET` | Thay cho file webhook |
 | `LITTERBOX_URL`, `IMGBB_API` | Đổi dịch vụ lưu ảnh/video tạm (dùng khi test) |
+| `THREADS_API_BASE` | Đổi Threads Graph API base, mặc định `https://graph.threads.net/v1.0` (dùng khi test mock) |
+| `THREADS_WAIT_MS`, `THREADS_POLL_MS` | Thời gian chờ container Threads xử lý, mặc định `3000` / `5000` ms (test đặt `0` / `10`) |
 | `GRAPH_BASE`, `X_API_BASE`, `LINKEDIN_API_BASE`, `PINTEREST_API_BASE`, `TELEGRAM_API_BASE`, `TIKTOK_API_BASE` | Đổi API base (dùng khi test mock) |
 
 ## Kiểm thử
@@ -212,9 +214,15 @@ node cli.js [tùy chọn]
 npm test
 ```
 
-Test dùng mock HTTP server, không gọi Internet và không cần token thật: kiểm tra registry 13 nền tảng,
-điều kiện ảnh/video/giới hạn ký tự, và luồng đăng của Facebook, X, LinkedIn, Pinterest, Telegram,
-Discord, Mastodon, Bluesky, webhook.
+Test dùng mock HTTP server, không gọi Internet và không cần token thật:
+
+- `test/platforms.test.js`: registry 13 nền tảng, điều kiện ảnh/video/giới hạn ký tự và luồng đăng
+  Facebook, X, LinkedIn, Pinterest, Telegram, Discord, Mastodon, Bluesky, webhook.
+- `test/core.test.js`: luật caption, chuẩn hoá viết tắt/câu kêu gọi, giờ đăng và ngày nghỉ, tài khoản,
+  giới hạn đăng, sinh caption mọi công thức, đăng Threads (chữ, ảnh, album, chuỗi bài, bình luận đầu,
+  thẻ chủ đề bị từ chối), đăng nhiều kênh có thử lại, số liệu và tự học công thức.
+- `test/api.test.js`: API HTTP của server — trạng thái, tài khoản, cài đặt, sinh/kiểm tra caption,
+  upload và xoá ảnh/video, tạo/duyệt/đăng/xoá bài, cập nhật số liệu, cấu hình kênh và nhiều tài khoản kênh.
 
 ## API
 
