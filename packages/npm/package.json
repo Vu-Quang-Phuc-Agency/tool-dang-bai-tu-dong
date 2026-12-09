@@ -1,6 +1,6 @@
 {
   "name": "@qphucteam/threads-studio",
-  "version": "1.2.2",
+  "version": "1.2.3",
   "description": "Threads Studio - soạn, duyệt, đăng bài Threads, Facebook Page, YouTube, TikTok cho QPhucTeam",
   "license": "UNLICENSED",
   "bin": {

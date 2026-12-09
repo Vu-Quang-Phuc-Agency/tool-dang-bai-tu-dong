@@ -69,6 +69,8 @@ test("trang chủ và trạng thái ban đầu", async () => {
   const page = await api("GET", "/");
   assert.equal(page.status, 200);
   assert.match(page.text, /Threads Studio/);
+  assert.match(page.text, /rel="icon"/);
+  assert.equal((await api("GET", "/favicon.ico")).status, 204);
 
   const s = await api("GET", "/api/state");
   assert.equal(s.status, 200);
@@ -149,6 +151,16 @@ test("ghép caption, kho caption và kiểm tra bài", async () => {
 
   const bait = await api("POST", "/api/check", { text: 'Bình luận "MẪU" nha', targets: ["threads"] });
   assert.ok(bait.json.problems.some((e) => e.includes("kêu gọi")));
+});
+
+test("kho caption hết trả thông báo thân thiện, không lỗi 400", async () => {
+  for (const c of core.loadBank()) helpers.seedPost(core, { text: c.text, account_id: accountId, status: "draft" });
+  const state = await api("GET", "/api/state");
+  assert.equal(state.json.bank_left, 0);
+  const r = await api("POST", "/api/bank");
+  assert.equal(r.status, 200);
+  assert.equal(r.json.empty, true);
+  assert.match(r.json.error, /dùng hết/);
 });
 
 test("tải ảnh lên kho và chặn xoá ảnh đang gắn vào bài", async () => {

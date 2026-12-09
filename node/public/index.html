@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Threads Studio</title>
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%23111111'/%3E%3Ctext x='32' y='46' font-size='38' text-anchor='middle' fill='%23ffffff' font-family='sans-serif'%3ET%3C/text%3E%3C/svg%3E">
 <style>
 :root{
   --bg:#f6f6f4; --panel:#ffffff; --ink:#1b1b1f; --muted:#6b6b73; --line:#e4e4e0;
@@ -490,6 +491,9 @@ async function load() {
   const ss = $("#style");
   if (!ss.options.length) S.styles.forEach(s => ss.add(new Option("Công thức: " + s, s)));
   $("#bank-left").textContent = `(còn ${S.bank_left})`;
+  const bankBtn = $("#btn-bank");
+  bankBtn.disabled = !S.bank_left;
+  bankBtn.title = S.bank_left ? "" : "Kho caption viết sẵn đã dùng hết";
   $("#c-queue").textContent = S.posts.filter(p => p.status === "approved" && inScope(p)).length;
   $("#c-posted").textContent = S.posts.filter(p => p.status === "posted" && inScope(p)).length;
   renderPick(); renderQueue(); renderImages(); renderTargets(); renderVideoPick(); renderVideos();
@@ -565,7 +569,14 @@ $("#btn-gen").onclick = async () => {
     setText(r.text, r.angle, r.images, r.parts);
   } catch (e) { toast(e.message, true); }
 };
-$("#btn-bank").onclick = async () => { try { const r = await api("POST", "/api/bank"); setText(r.text, r.angle, r.images); } catch (e) { toast(e.message, true); } };
+$("#btn-bank").onclick = async () => {
+  if (!S.bank_left) return toast("Kho caption viết sẵn đã dùng hết. Nhắn Claude viết thêm đợt mới.", true);
+  try {
+    const r = await api("POST", "/api/bank");
+    if (r.empty) return toast(r.error || "Kho caption viết sẵn đã dùng hết.", true);
+    setText(r.text, r.angle, r.images);
+  } catch (e) { toast(e.message, true); }
+};
 $("#btn-rand").onclick = async () => {
   if (!S.images.length) return toast("Kho ảnh đang trống, thêm ảnh trước nhé.", true);
   const r = await api("POST", "/api/random-images"); cur.images = r.images; renderPick(); renderPreview(); runCheck();

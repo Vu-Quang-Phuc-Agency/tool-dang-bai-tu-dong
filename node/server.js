@@ -210,7 +210,7 @@ app.post("/api/generate", (req, res) => {
 
 app.post("/api/bank", (req, res) => {
   const c = core.bankPick();
-  if (!c) return sendFail(res, "Kho caption viết sẵn đã dùng hết. Nhắn Claude viết thêm đợt mới.");
+  if (!c) return res.json({ empty: true, error: "Kho caption viết sẵn đã dùng hết. Nhắn Claude viết thêm đợt mới." });
   res.json({ angle: c.title, text: c.text, images: core.randomImages() });
 });
 
@@ -457,6 +457,7 @@ app.delete("/api/videos/:name", (req, res) => {
 
 // ---------------------------------------------------------------- giao diện + lỗi
 
+app.get("/favicon.ico", (req, res) => res.status(204).end());
 app.use(express.static(PUBLIC_DIR));
 
 app.use((err, req, res, next) => {
