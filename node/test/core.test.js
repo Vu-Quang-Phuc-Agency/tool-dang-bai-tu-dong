@@ -123,6 +123,10 @@ test("kho caption viết sẵn đọc được và không lặp bài đã dùng"
   post({ text: first.text, status: "draft" });
   const second = core.bankPick();
   assert.equal(second.title, bank[1].title);
+  post({ text: second.text, status: "draft" });
+  const third = core.bankPick();
+  assert.equal(third.recycled, true);
+  assert.equal(third.title, bank[0].title, "dùng xong thì lấy lại bài cũ lâu nhất");
 });
 
 test("sinh caption: mọi công thức đều ra bài đạt luật", () => {

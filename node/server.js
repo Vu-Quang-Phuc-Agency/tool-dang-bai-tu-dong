@@ -154,7 +154,8 @@ app.get("/api/state", (req, res) => {
     posts, images, videos: core.listVideos(),
     platforms: platforms.platformStatus(), platform_configs: platformConfig.getMasked(),
     platform_accounts: platformAccounts.list(), data_dir: core.DATA_DIR,
-    bank_left: bankLeft, angles: Object.keys(generator.ANGLES), styles: generator.STYLES,
+    bank_left: bankLeft, bank_total: core.loadBank().length,
+    angles: Object.keys(generator.ANGLES), styles: generator.STYLES,
     accounts, max_images: core.MAX_IMAGES,
   });
 });
@@ -210,8 +211,8 @@ app.post("/api/generate", (req, res) => {
 
 app.post("/api/bank", (req, res) => {
   const c = core.bankPick();
-  if (!c) return res.json({ empty: true, error: "Kho caption viết sẵn đã dùng hết. Nhắn Claude viết thêm đợt mới." });
-  res.json({ angle: c.title, text: c.text, images: core.randomImages() });
+  if (!c) return res.json({ empty: true, error: "Kho caption viết sẵn đang trống. Kiểm tra file 02_Caption_tuyen_creator.md." });
+  res.json({ angle: c.title, text: c.text, images: core.randomImages(), recycled: !!c.recycled });
 });
 
 app.post("/api/random-images", (req, res) => {

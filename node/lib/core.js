@@ -541,12 +541,27 @@ function problems(text, hasImages = false) {
 }
 
 function bankPick() {
-  /** Lấy bài viết sẵn chưa từng dùng ở bất kỳ tài khoản nào, theo thứ tự trong file. */
-  const rows = db().all("SELECT text FROM posts");
+  /** Lấy bài viết sẵn chưa từng dùng ở bất kỳ tài khoản nào, theo thứ tự trong file.
+   * Khi đã dùng hết, lấy lại bài cũ lâu nhất để kho không bao giờ cạn. */
+  const rows = db().all("SELECT id, text FROM posts ORDER BY id DESC");
   const used = new Set(rows.map((r) => r.text));
   const usedFirst = new Set(rows.map((r) => firstLine(r.text)));
-  const fresh = loadBank().filter((c) => !used.has(c.text) && !usedFirst.has(firstLine(c.text)));
-  return fresh.length ? fresh[0] : null;
+  const bank = loadBank();
+  const fresh = bank.filter((c) => !used.has(c.text) && !usedFirst.has(firstLine(c.text)));
+  if (fresh.length) return fresh[0];
+  if (!bank.length) return null;
+  const lastUse = new Map();
+  for (const r of rows) {
+    const first = firstLine(r.text);
+    if (!lastUse.has(first)) lastUse.set(first, r.id);
+  }
+  let best = bank[0], bestId = Infinity;
+  for (const c of bank) {
+    const id = lastUse.get(firstLine(c.text));
+    const usedAt = id === undefined ? 0 : id;
+    if (usedAt < bestId) { best = c; bestId = usedAt; }
+  }
+  return { ...best, recycled: true };
 }
 
 function syncImages() {

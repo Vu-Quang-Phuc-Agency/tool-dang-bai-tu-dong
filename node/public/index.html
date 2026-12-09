@@ -312,7 +312,7 @@ td.num,th.num{text-align:right;font-variant-numeric:tabular-nums}
 
 <script>
 const $ = s => document.querySelector(s);
-let S = {posts: [], images: [], videos: [], platforms: {}, angles: [], bank_left: 0, platform_accounts: [], secrets: null};
+let S = {posts: [], images: [], videos: [], platforms: {}, angles: [], bank_left: 0, bank_total: 0, platform_accounts: [], secrets: null};
 let cur = {angle: "", images: [], targets: ["threads"], video: "", accounts: {}};
 let editing = null, editImages = [], editTargets = [], editVideo = "", editAccounts = {};
 
@@ -439,11 +439,24 @@ function videoOptions(selected) {
 }
 
 // ---------- tabs
+let booting = true, autoLoadTimer = null, lastAutoLoad = 0;
+function autoLoad() {
+  /** Tự làm mới dữ liệu khi chuyển tab hoặc quay lại cửa sổ, tránh phải tải lại trang. */
+  if (booting) return;
+  const now = Date.now();
+  if (now - lastAutoLoad < 800) return;
+  lastAutoLoad = now;
+  clearTimeout(autoLoadTimer);
+  autoLoadTimer = setTimeout(() => load().catch(e => toast(e.message, true)), 120);
+}
 document.querySelectorAll("#tabs button").forEach(b => b.onclick = () => {
   document.querySelectorAll("#tabs button").forEach(x => x.classList.toggle("on", x === b));
   document.querySelectorAll("main > section").forEach(s => s.classList.toggle("hidden", s.id !== "tab-" + b.dataset.tab));
   try { localStorage.setItem("tab", b.dataset.tab); } catch (e) {}
+  autoLoad();
 });
+window.addEventListener("focus", autoLoad);
+document.addEventListener("visibilitychange", () => { if (!document.hidden) autoLoad(); });
 
 // ---------- nhiều tài khoản
 let curAcc = (() => { try { return localStorage.getItem("acc") || "all"; } catch (e) { return "all"; } })();
@@ -490,10 +503,10 @@ async function load() {
   if (sel.options.length === 1) S.angles.forEach(a => sel.add(new Option(a, a)));
   const ss = $("#style");
   if (!ss.options.length) S.styles.forEach(s => ss.add(new Option("Công thức: " + s, s)));
-  $("#bank-left").textContent = `(còn ${S.bank_left})`;
+  $("#bank-left").textContent = S.bank_left ? `(còn ${S.bank_left})` : (S.bank_total ? "(dùng lại bài cũ)" : "(kho trống)");
   const bankBtn = $("#btn-bank");
-  bankBtn.disabled = !S.bank_left;
-  bankBtn.title = S.bank_left ? "" : "Kho caption viết sẵn đã dùng hết";
+  bankBtn.disabled = !S.bank_total;
+  bankBtn.title = S.bank_total ? "" : "Chưa đọc được kho caption viết sẵn";
   $("#c-queue").textContent = S.posts.filter(p => p.status === "approved" && inScope(p)).length;
   $("#c-posted").textContent = S.posts.filter(p => p.status === "posted" && inScope(p)).length;
   renderPick(); renderQueue(); renderImages(); renderTargets(); renderVideoPick(); renderVideos();
@@ -570,10 +583,10 @@ $("#btn-gen").onclick = async () => {
   } catch (e) { toast(e.message, true); }
 };
 $("#btn-bank").onclick = async () => {
-  if (!S.bank_left) return toast("Kho caption viết sẵn đã dùng hết. Nhắn Claude viết thêm đợt mới.", true);
   try {
     const r = await api("POST", "/api/bank");
-    if (r.empty) return toast(r.error || "Kho caption viết sẵn đã dùng hết.", true);
+    if (r.empty) return toast(r.error || "Kho caption viết sẵn đang trống.", true);
+    if (r.recycled) toast("Kho đã dùng hết, lấy lại bài cũ lâu nhất.");
     setText(r.text, r.angle, r.images);
   } catch (e) { toast(e.message, true); }
 };
@@ -1123,6 +1136,8 @@ function renderStats() {
 
 // ---------- khởi động
 try { const t = localStorage.getItem("tab"); if (t) document.querySelector(`#tabs button[data-tab="${t}"]`)?.click(); } catch (e) {}
+booting = false;
+lastAutoLoad = Date.now();
 load().catch(e => toast(e.message, true));
 </script>
 </body>

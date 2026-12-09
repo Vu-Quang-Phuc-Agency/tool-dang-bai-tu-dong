@@ -78,6 +78,7 @@ test("trang chủ và trạng thái ban đầu", async () => {
   assert.equal(s.json.max_images, 10);
   assert.equal(s.json.data_dir, DATA);
   assert.equal(s.json.bank_left, 2);
+  assert.equal(s.json.bank_total, 2);
   assert.deepEqual(s.json.accounts, []);
   assert.ok(Array.isArray(s.json.platform_configs.telegram.fields));
   assert.ok(Array.isArray(s.json.platform_accounts));
@@ -153,14 +154,15 @@ test("ghép caption, kho caption và kiểm tra bài", async () => {
   assert.ok(bait.json.problems.some((e) => e.includes("kêu gọi")));
 });
 
-test("kho caption hết trả thông báo thân thiện, không lỗi 400", async () => {
+test("kho caption hết thì dùng lại bài cũ, không lỗi", async () => {
   for (const c of core.loadBank()) helpers.seedPost(core, { text: c.text, account_id: accountId, status: "draft" });
   const state = await api("GET", "/api/state");
   assert.equal(state.json.bank_left, 0);
+  assert.equal(state.json.bank_total, 2);
   const r = await api("POST", "/api/bank");
   assert.equal(r.status, 200);
-  assert.equal(r.json.empty, true);
-  assert.match(r.json.error, /dùng hết/);
+  assert.equal(r.json.recycled, true);
+  assert.ok(r.json.text);
 });
 
 test("tải ảnh lên kho và chặn xoá ảnh đang gắn vào bài", async () => {
